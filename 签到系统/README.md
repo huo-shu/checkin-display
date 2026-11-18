@@ -18,13 +18,15 @@ http://127.0.0.1:7801/          大屏 / 控制台，顶部选项卡切换（F2 
 node server/index.js
 ```
 
-首次使用五步：
+首次使用四步：
 
-1. 控制台顶部 **操作人验证**：填写姓名（2~10 个汉字）与操作密码 `xqx-gly-hdqd`。每次启动都要填一次。
-2. **登录第二课堂** → 在弹出的 Edge 里输账号密码、拖滑块。
-3. **从平台拉取近期活动** → 点中目标活动，完成绑定（写入 `data/selection.json`）。换绑其他活动会注销操作人，需要重新验证。
-4. **立即同步**，看「已签到 / 应到」是否变成真实数字（防艾观影11.14 应为 520 人）。
-5. 切到大屏，二维码应直接出现。
+1. 控制台顶部 **操作人验证**：姓名（2~10 个汉字）+ 操作密码 `xqx-gly-hdqd`。每次启动填一次。
+2. 顶栏右侧 **登录第二课堂**（或 **登录志愿汇**，跟随当前阶段）：程序自动开浏览器并代填账号密码，第二课堂只剩拖滑块。账密由服务端从 `.local/*.txt` 读取，不下发到前端。
+3. 控制台 **从平台拉取近期活动** → 点中目标活动绑定。换绑其他活动会注销操作人，需要重新验证。
+4. 大屏的「立即同步」或等 20 秒，看「已签到 / 应到」是否变成真实数字（防艾观影11.14 为 520 人）。
+
+**顶栏布局**：`签到系统 ｜ 大屏 控制台 ｜ 志愿汇 第二课堂 ｜ … ｜ 登录第二课堂 ｜ 全屏`。
+阶段切换、平台登录都收在顶栏；控制台只负责操作人与活动绑定。大屏右下角是 `特殊签到途径（仅二课） 刷新二维码/编码 立即同步`。
 
 浏览器用持久化 profile（`data/browser-profile`），登录一次后下次启动通常仍是登录态。想先看界面不登录：把 `config.demo.json` 复制成 `config.json`。
 
@@ -127,6 +129,7 @@ GET /sys/activity/erCodeImg?id=<32位活动ID>&v=<时间戳>        ← 真正�
 - 数据来源 `POST /activity/sign/historyVolunteerDuration.do`，分页取全量，每页 500、页间 350ms。
 - 志愿汇只返回「谁签到了」，所以未签到必须靠本地排班表：`data/roster.csv`，两列「姓名,学号」。样例见 `data/roster.sample.csv`。
 - 活动编码抓不到时，填 `manualCode` 直接显示，最稳。
+- **登录已自动化**：顶栏「登录志愿汇」会按操作手册里的配方（填 `#loginName` / `#loginPWD` → 勾选须知 → 触发 `doSubmit`）直接登录。账密从 `.local/志愿汇账号密码.txt` 读取（第一行账号、第二行密码），只在服务端使用。
 
 ---
 
@@ -200,6 +203,8 @@ GET /sys/activity/erCodeImg?id=<32位活动ID>&v=<时间戳>        ← 真正�
 │  ├─ audit.js          请求审计（JSONL）
 │  ├─ roster.js         应到名单 CSV 解析（UTF-8/GBK 自适应）
 │  ├─ selection.js      活动绑定（运行时选择，优先于 config）
+│  ├─ auth.js           操作人验证（内存会话，重启即失效）
+│  ├─ credentials.js    平台账密（只服务端读，不下发前端）
 │  └─ adapters/         mock · zyh（志愿汇）· dekt（第二课堂）
 ├─ web/                 app.html（选项卡）+ display.js / admin.js / tabs.js / style.css
 ├─ data/                logs · record · browser-profile · selection.json · roster.sample.csv

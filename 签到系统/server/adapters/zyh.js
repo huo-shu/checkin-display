@@ -74,16 +74,28 @@ export function createZyhAdapter(stage, ctx) {
   /** 登录页状态：整条 /login/ 路径（login.do、submit.do）都算未登录，页面报错也算 */
   async function loginState(p) {
     const url = p.url();
-    // 整条 /login/ 路径（login.do、submit.do）都算未登录；不在站内也算未登录
+    // 不在站内也算未登录
     const onLogin = /\/login\//i.test(url) || !/vms\.zyh365\.com/i.test(url);
-    const text = await p
-      .evaluate(() => (document.body?.innerText || '').slice(0, 300))
-      .catch(() => '');
-    const error = /用户名或密码错误/.test(text)
-      ? '用户名或密码错误'
-      : /验证码/.test(text) && /错误/.test(text)
-        ? '需要验证码'
-        : '';
+    const text = await Promise.race([
+      p
+        .evaluate(() => (document.body?.innerText || '').slice(0, 300))
+        .catch(() => ''),
+      new Promise((r) => setTimeout(() => r('__TIMEOUT__'), 3000)),
+    ]);
+
+    // 读不到页面文本，通常是弹窗把渲染线程卡住了：清一次再重试
+    if (text === '__TIMEOUT__') {
+      await clearDialogs(p);
+      const retry = await Promise.race([
+        p
+          .evaluate(() => (document.body?.innerText || '').slice(0, 300))
+          .catch(() => ''),
+        new Promise((r) => setTimeout(() => r(''), 2000)),
+      ]);
+      return { onLogin, error: '', text: retry || '', stalled: true };
+    }
+
+    const error = /用户名或密码错误/.test(text) ? '用户名或密码错误' : '';
     return { onLogin, error, text };
   }
 
@@ -143,61 +155,41 @@ export function createZyhAdapter(stage, ctx) {
         ).catch(() => {});
         if (!(await p.$('#loginName'))) return { ok: false, message: '没找到登录表单，请在窗口里手动登录一次' };
 
-        // 提交会触发整页跳转，evaluate 常以 "Execution context was destroyed" 结束，属正常
-        // 注意：页面的 doSubmit() 并不直接提交。它先 RSA 加密密码，再请求
-        // /find/needResetPwdIdcard.do 判断“是否必须先改密”，只有返回 needReset=0 才 submit()。
-        // 任何异常都会 alert + 重载，字段被清空，看起来像“没反应”。
-        // 这里复用页面自己的加密函数，跳过那一步校验直接提交。
-        const clickResult = await withTimeout(
-          p
-            .evaluate(async (user, pass) => {
-              const $ = window.jQuery;
-              if (!$) return { ok: false, error: '页面未加载 jQuery' };
-              $('#loginName').val(user);
-              $('#loginPWD').val(pass);
-              if (!$('#xuzhi').prop('checked')) $('#xuzhi').click();
+        // 用真实的键盘/鼠标事件（CDP 派发），不要 el.click() 塞在 evaluate 里：
+        // doSubmit 里的同步加密 + ajax 会把 evaluate 的调用栈占满，evaluate 永远不返回。
+        await p.focus('#loginName').catch(() => {});
+        await p.evaluate(() => {
+          const el = document.getElementById('loginName');
+          if (el) el.value = '';
+        });
+        await p.type('#loginName', cred.user, { delay: 25 }).catch(() => {});
 
-              try {
-                // 公钥由页面启动时异步拉取，可能还没到，缺了就自己取一次
-                if (!$('#exponent').val() || !$('#modulus').val()) {
-                  const r = await fetch(location.origin + '/rsa/keyPair.do', {
-                    method: 'POST',
-                    credentials: 'include',
-                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-                  });
-                  const d = await r.json();
-                  $('#exponent').val(d.exponent);
-                  $('#modulus').val(d.modulus);
-                }
-                const exponent = $('#exponent').val();
-                const modulus = $('#modulus').val();
-                if (!exponent || !modulus) return { ok: false, error: '缺少 RSA 公钥' };
+        await p.focus('#loginPWD').catch(() => {});
+        await p.evaluate(() => {
+          const el = document.getElementById('loginPWD');
+          if (el) el.value = '';
+        });
+        await p.type('#loginPWD', cred.pass, { delay: 25 }).catch(() => {});
 
-                window.setMaxDigits(130);
-                const key = new window.RSAKeyPair(exponent, '', modulus);
-                const enc = window.encryptedString(key, $.trim($('#loginPWD').val()));
-                // ticket 在页面里是硬编码常量
-                $('#loginPWD').val(new window.Base64().encode(enc + '391459'));
-              } catch (e) {
-                return { ok: false, error: '密码加密失败：' + e.message };
-              }
+        // 勾选须知（复选框可能是样式隐藏的，直接置位最稳）
+        await p
+          .evaluate(() => {
+            const cb = document.getElementById('xuzhi');
+            if (cb && !cb.checked) cb.checked = true;
+          })
+          .catch(() => {});
 
-              $('#loginForm').submit();
-              return { ok: true };
-            }, cred.user, cred.pass)
-            .catch((e) => ({ ok: false, error: e.message })),
-          10000,
-          { ok: false, error: '页面提交超时' }
-        );
-        if (clickResult && clickResult.ok === false) {
-          return { ok: false, message: '志愿汇登录失败：' + clickResult.error };
-        }
+        // 真实鼠标点击「登录」按钮
+        const btnSel = 'input[onclick*="doSubmit"]';
+        const btn = await p.$(btnSel);
+        if (!btn) return { ok: false, message: '找不到登录按钮' };
+        await Promise.race([btn.click().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
 
-        for (let i = 0; i < 20; i++) {
-          await new Promise((r) => setTimeout(r, 1000));
-          const st = await loginState(p);
-          if (!st.onLogin || st.error) break;
-          if (p.__lastDialog) break;
+        // 等跳转：只用 URL 判断，不碰渲染线程（提交期间它可能正忙）
+        const t0 = Date.now();
+        while (Date.now() - t0 < 25000) {
+          if (!/\/login\//i.test(p.url())) break;
+          await new Promise((r) => setTimeout(r, 600));
         }
       } finally {
         /* 对话框由 page() 里的常驻监听处理，这里不用摘 */
@@ -205,11 +197,14 @@ export function createZyhAdapter(stage, ctx) {
 
       const st = await loginState(p);
       if (!st.onLogin && !st.error) return { ok: true, message: '志愿汇已自动登录' };
+      if (/新密码|确认密码|重新设置密码/.test(st.text)) {
+        return { ok: false, message: '该账号被要求先修改密码，请在窗口里手动完成一次改密后再试' };
+      }
       if (st.error === '用户名或密码错误') {
         const masked = cred.user.replace(/^(.{3}).*(.{4})$/, '$1****$2');
         return {
           ok: false,
-          message: `平台返回「用户名或密码错误」（文件里的账号是 ${masked}），请核对 .local/志愿汇账号密码.txt`,
+          message: `平台返回「用户名或密码错误」（账号 ${masked}）。若确认账密无误，可能是页面加密用的 ticket 已变化，请把窗口留着由人工登录一次`,
         };
       }
       const dialogMsg = p.__lastDialog || '';
@@ -269,6 +264,28 @@ export function createZyhAdapter(stage, ctx) {
           text: txt.slice(0, 400),
         };
       });
+    },
+
+    /** 维护：只清本站 cookie，用于验证“冷启动能否自动登录”，或登录态卡死时重置 */
+    async resetSession() {
+      const p = await page();
+      const cdp = await p.createCDPSession();
+      const { cookies } = await cdp.send('Network.getCookies', { urls: [BASE + '/'] });
+      for (const c of cookies) {
+        await cdp.send('Network.deleteCookies', { name: c.name, domain: c.domain, path: c.path }).catch(() => {});
+      }
+      await cdp.detach().catch(() => {});
+      await p.goto(BASE + '/login/login.do', { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+      return { ok: true, cleared: cookies.length };
+    },
+
+    /** 诊断：看活动列表接口的真实结构 */
+    async debugActivities() {
+      const p = await page();
+      const frame = (await businessFrame(p)) || p;
+      const res = await postJson(frame, '/activity/manage_cp/listFromCache.do', { page: '1', rows: '20' }, ctx);
+      const arr = res?.rows || res?.data || (Array.isArray(res) ? res : []);
+      return { total: res?.total ?? null, keys: Object.keys(arr[0] || {}), sample: arr.slice(0, 2) };
     },
 
     async refreshCode() {

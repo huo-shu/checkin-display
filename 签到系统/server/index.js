@@ -296,6 +296,29 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // ---- 诊断：志愿汇活动列表结构 ----
+    if (p === '/api/diag/zyh-activities' && req.method === 'POST') {
+      try {
+        const adapter = engine.adapterForId('zyh');
+        if (typeof adapter.debugActivities !== 'function') return sendJson(res, { ok: false, error: '不支持' }, 200);
+        return sendJson(res, { ok: true, ...(await adapter.debugActivities()) });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    // ---- 维护：清本站登录态 ----
+    if (p === '/api/diag/reset-login' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const adapter = engine.adapterForId(body.stageId || 'zyh');
+        if (typeof adapter.resetSession !== 'function') return sendJson(res, { ok: false, error: '该阶段不支持' }, 200);
+        return sendJson(res, { ok: true, ...(await adapter.resetSession()) });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
     // ---- 特殊签到途径（生成一次性验证码，接口预留） ----
     if (p === '/api/special-code' && req.method === 'POST') {
       try {

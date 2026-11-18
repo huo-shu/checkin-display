@@ -64,6 +64,7 @@ const PROTECTED = new Set([
   '/api/platform-login',
   '/api/diag/dump',
   '/api/diag/probe',
+  '/api/diag/page',
   '/api/special-code',
 ]);
 
@@ -280,6 +281,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, { ok: false, message: '该阶段不支持自动登录' }, 200);
       } catch (e) {
         return sendJson(res, { ok: false, code: e.code || '', message: e.message }, 200);
+      }
+    }
+
+    // ---- 诊断：读当前页面状态 ----
+    if (p === '/api/diag/page' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const adapter = engine.adapterForId(body.stageId || 'zyh');
+        if (typeof adapter.debugPage !== 'function') return sendJson(res, { ok: false, error: '该阶段不支持' }, 200);
+        return sendJson(res, { ok: true, page: await adapter.debugPage() });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
       }
     }
 

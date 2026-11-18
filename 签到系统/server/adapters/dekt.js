@@ -208,7 +208,16 @@ export function createDektAdapter(stage, ctx) {
 
   /** 固定复用同一标签页（BrowserSession 按 host 记，登录跳到 CAS 也不会认丢） */
   async function page() {
-    return ctx.browser.pageFor(host, { url: `${origin}/sys/stu/activity` });
+    const p = await ctx.browser.pageFor(host, { url: `${origin}/sys/stu/activity` });
+    // alert 会阻塞页面 JS，evaluate 会一直不返回；常驻监听并自动关掉
+    if (!p.__dektDialogHooked) {
+      p.__dektDialogHooked = true;
+      p.on('dialog', async (d) => {
+        p.__lastDialog = d.message();
+        await d.dismiss().catch(() => {});
+      });
+    }
+    return p;
   }
 
   async function post(p, pathname, params) {

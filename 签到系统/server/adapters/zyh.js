@@ -37,7 +37,26 @@ async function postJson(frame, path, params, ctx) {
 export function createZyhAdapter(stage, ctx) {
   const cfg = stage.config || {};
   const activityId = (cfg.activityId || '').trim();
+  const ORG_NAME = cfg.orgName || '应急管理大学青年志愿者';
   let cachedCode = null;
+  let orgIdCache = (cfg.orgId || '').trim();
+
+  /** 所属组织 id：配置优先，否则按名称在部门字典里精确匹配 */
+  async function resolveOrgId(p) {
+    if (orgIdCache) return orgIdCache;
+    const json = await postAnywhere(p, '/sys/department/listFromCache.do', { page: '1', rows: '100' });
+    const rows = Array.isArray(json?.rows) ? json.rows : Array.isArray(json) ? json : [];
+    const name = (r) => String(r.name || r.deptname || '').trim();
+
+    const hit =
+      rows.find((r) => name(r) === ORG_NAME) ||
+      rows.find((r) => name(r).includes(ORG_NAME)) ||
+      rows.find((r) => /青年志愿者/.test(name(r)) && !/学院|学部|书院|研究生院|团总支/.test(name(r)));
+
+    if (!hit) throw new Error(`未找到所属组织「${ORG_NAME}」，可在 config 里填 orgId`);
+    orgIdCache = String(hit._id);
+    return orgIdCache;
+  }
 
   async function page() {
     const p = await ctx.browser.pageFor(HOST, { url: BASE + '/' });
@@ -69,6 +88,28 @@ export function createZyhAdapter(stage, ctx) {
       if (fr.name() === 'detail') return true;
       return fr.url().includes('/activity/sign/');
     });
+  }
+
+  /**
+   * 优先在业务 iframe 里发请求；iframe 被销毁/换页时回退到顶层页面。
+   * 只用一个 frame 的话，菜单切换后旧 iframe 已 detach，fetch 会直接 "Failed to fetch"。
+   */
+  async function postAnywhere(p, pathname, params) {
+    const frames = [];
+    const biz = await businessFrame(p).catch(() => null);
+    if (biz) frames.push(biz);
+    frames.push(p);
+
+    let lastErr = null;
+    for (const f of frames) {
+      try {
+        return await postJson(f, pathname, params, ctx);
+      } catch (e) {
+        lastErr = e;
+        if (!/Failed to fetch|Execution context|detached|Cannot find context/i.test(e.message)) throw e;
+      }
+    }
+    throw lastErr || new Error('请求失败');
   }
 
   /** 登录页状态：整条 /login/ 路径（login.do、submit.do）都算未登录，页面报错也算 */
@@ -282,10 +323,103 @@ export function createZyhAdapter(stage, ctx) {
     /** 诊断：看活动列表接口的真实结构 */
     async debugActivities() {
       const p = await page();
-      const frame = (await businessFrame(p)) || p;
-      const res = await postJson(frame, '/activity/manage_cp/listFromCache.do', { page: '1', rows: '20' }, ctx);
+      const res = await postAnywhere(p, '/activity/manage_cp/listFromCache.do', { page: '1', rows: '20' });
       const arr = res?.rows || res?.data || (Array.isArray(res) ? res : []);
       return { total: res?.total ?? null, keys: Object.keys(arr[0] || {}), sample: arr.slice(0, 2) };
+    },
+
+    /** 诊断：只读 POST 任意 .do 接口，用来看列表/字典结构（受只读护栏约束） */
+    async diagPost(pathname, params) {
+      const p = await page();
+      const { __sample, ...query } = params || {};
+      const json = await postAnywhere(p, pathname, query);
+      const arr = json?.rows || json?.data || (Array.isArray(json) ? json : []);
+      return {
+        total: json?.total ?? null,
+        count: Array.isArray(arr) ? arr.length : 0,
+        keys: Object.keys((Array.isArray(arr) ? arr[0] : arr) || {}),
+        sample: Array.isArray(arr) ? arr.slice(0, Number(__sample) || 3) : arr,
+      };
+    },
+
+    /**
+     * 活动列表：签到活动管理里「所属组织 = 校青协、近一个月发布」的活动。
+     *
+     * 两个坑：
+     * 1. 接口的 createtimeFrom/To 传常见日期格式会返回 0 条 → 时间在本地筛。
+     * 2. deptid 参数后端根本没过滤（返回的是全校活动）→ 组织也在本地筛。
+     *    实测 200 条里只有 58 条属于「应急管理大学青年志愿者」。
+     */
+    async listActivities() {
+      const p = await page();
+      const orgId = await resolveOrgId(p);
+
+      // 后端 total 不可信（约等于 rows+1），按页拉到没有新增为止
+      const seen = new Set();
+      const rows = [];
+      for (let pageNo = 1; pageNo <= 5; pageNo++) {
+        const json = await postAnywhere(p, '/activity/manage_cp/listFromCache.do', {
+          title: '',
+          showTotal: '0',
+          actcode: '',
+          status: '',
+          year: String(new Date().getFullYear()),
+          sort: 'createtime',
+          order: 'desc',
+          createtimeFrom: '',
+          createtimeTo: '',
+          acttypeStr: '',
+          page: String(pageNo),
+          rows: '200',
+        });
+        const list = Array.isArray(json?.rows) ? json.rows : [];
+        let added = 0;
+        for (const r of list) {
+          const k = String(r._id || '');
+          if (!k || seen.has(k)) continue;
+          seen.add(k);
+          rows.push(r);
+          added += 1;
+        }
+        if (list.length < 200 || added === 0) break;
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      if (!rows.length) return { items: [], keys: [], note: '平台没有返回活动' };
+
+      const fmt = (ts) => {
+        if (!ts) return '';
+        const d = new Date(ts);
+        const p2 = (n) => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+      };
+
+      const since = Date.now() - 30 * 24 * 3600 * 1000;
+      const items = rows
+        // 后端 deptid 参数无效，必须本地按所属组织过滤
+        .filter((r) => String(r.deptid || '') === orgId || String(r.deptname || '').trim() === ORG_NAME)
+        .filter((r) => Number(r.createtime) >= since)
+        .sort((a, b) => Number(b.createtime) - Number(a.createtime))
+        .map((r) => ({
+          id: String(r._id || ''),
+          title: String(r.title || '').trim(),
+          start: fmt(r.createtime),
+          end: '',
+          detail: {
+            所属组织: r.deptname || '',
+            发布时间: fmt(r.createtime),
+            活动编码: r.actcode || '—',
+            签到人数: String(r.signnum ?? ''),
+            状态: String(r.status ?? ''),
+          },
+        }))
+        .filter((x) => x.id && x.title);
+
+      return {
+        items,
+        keys: Object.keys(rows[0] || {}),
+        mapping: { idKey: '_id', titleKey: 'title', filter: `${ORG_NAME} · 近 30 天发布` },
+        unique: { raw: rows.length, kept: items.length, capped: rows.length >= 200 },
+      };
     },
 
     async refreshCode() {
@@ -296,16 +430,14 @@ export function createZyhAdapter(stage, ctx) {
 
     async readRoster() {
       const p = await page();
-      const frame = await businessFrame(p);
       const rows = [];
       const pageSize = 500;
       for (let pageNo = 1; pageNo <= 10; pageNo++) {
-        const r = await postJson(
-          frame,
-          '/activity/sign/historyVolunteerDuration.do',
-          { activityid: activityId, page: pageNo, rows: pageSize },
-          ctx
-        );
+        const r = await postAnywhere(p, '/activity/sign/historyVolunteerDuration.do', {
+          activityid: activityId,
+          page: pageNo,
+          rows: pageSize,
+        });
         const list = Array.isArray(r?.rows) ? r.rows : Array.isArray(r?.data) ? r.data : [];
         rows.push(...list);
         const total = Number(r?.total ?? list.length);

@@ -200,9 +200,10 @@ $('btnPlatformLogin').onclick = async () => {
 function renderActCurrent() {
   actStage = state?.stageMeta?.id || 'dekt';
   const info = (state?.stagesInfo || []).find((s) => s.id === actStage) || {};
+  const bound = !!info.activityId;
   $('bindStageName').textContent = actStage === 'dekt' ? '第二课堂' : '志愿汇';
   $('actCurrent').innerHTML = [
-    ['已绑定', info.activityName || '—'],
+    ['已绑定', bound ? info.activityName || '—' : '（未绑定）'],
     ['活动 ID', info.activityId || '（未绑定）'],
     ['平台', info.host || (actStage === 'dekt' ? 'dekt.ncist.edu.cn' : 'vms.zyh365.com')],
   ]

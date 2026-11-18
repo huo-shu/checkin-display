@@ -21,7 +21,7 @@ node server/index.js
 首次使用四步：
 
 1. 控制台顶部 **操作人验证**：姓名（2~10 个汉字）+ 操作密码 `xqx-gly-hdqd`。每次启动填一次。
-2. 顶栏右侧 **登录第二课堂**（或 **登录志愿汇**，跟随当前阶段）：程序自动开浏览器并代填账号密码，第二课堂只剩拖滑块。账密由服务端从 `.local/*.txt` 读取，不下发到前端。
+2. 顶栏右侧 **登录第二课堂**（或 **登录志愿汇**，跟随当前阶段）：程序自动开浏览器、代填账号密码，操作人只需点「登录」（出现验证码时再输入）。账密由服务端从 `.local/*.txt` 读取，不下发到前端。
 3. 控制台 **从平台拉取近期活动** → 点中目标活动绑定。换绑其他活动会注销操作人，需要重新验证。
 4. 大屏的「立即同步」或等 20 秒，看「已签到 / 应到」是否变成真实数字（防艾观影11.14 为 520 人）。
 
@@ -65,7 +65,9 @@ node server/index.js
 
 以下全部来自实录（`data/record/session-20261118-093641`），不是猜测。
 
-**认证**：金智教育 CAS，`http://dekt.ncist.edu.cn/ → /sys → /login → /cas → https://auth.ncist.edu.cn/authserver/login`。密码前端加密 + 滑块验证，因此**不做自动登录**，复用持久化 profile。
+**认证**：金智教育 CAS，`http://dekt.ncist.edu.cn/ → /sys → /login → /cas → https://auth.ncist.edu.cn/authserver/login`。密码前端加密，可能要求验证码。**登录已自动化**：代填 `#username` / `#password`，操作人点「登录」即可；复用持久化 profile。
+
+这里有个时序坑：`dekt → CAS` 是 302 跳转，`goto` 在 dekt 页 `domcontentloaded` 就返回了，此时 URL 还不是 `authserver`。若按 URL 判断会误判为“已登录”并提前返回，结果就是登录页空白、什么都没填。正确做法是直接等 `#username` 出现，填完回读校验；框架不认程序赋值时用真实键盘兜底。
 
 **名单**：
 
@@ -126,7 +128,18 @@ GET /sys/activity/erCodeImg?id=<32位活动ID>&v=<时间戳>        ← 真正�
 ```
 
 - `activityId`：浏览器打开该活动的签到记录页，地址栏 `id=` 后面那串。**不要用活动名匹配**——平台是包含匹配，会同时命中往年同名活动（见操作手册 §6）。
-- 关于“从平台拉取活动”：`/activity/manage_cp/listFromCache.do` 能返回列表（`_id` / `title` / `actcode` / `signnum`），但实测本账号拿到的 21 条都是 2017 年的**招募活动**，签到活动不在其中，`actcode` 也基本为 null。所以志愿汇这边没有做选择器，仍按 `activityId` 手工绑定——给假选择器比没有更糟。
+- **活动选择器已接上**。菜单「签到管理 → 签到活动管理」加载 `/activity/manage_cp/index.do`，列表接口：
+
+  ```
+  POST /activity/manage_cp/listFromCache.do
+  page=1&rows=200&year=2026&sort=createtime&order=desc&title=&actcode=&status=&createtimeFrom=&createtimeTo=&acttypeStr=
+  ```
+
+  筛选条件按你的要求：**所属组织 = 应急管理大学青年志愿者**（id 从 `/sys/department/listFromCache.do` 按名称解析）+ **发布时间近 30 天**。
+
+  两个必须本地过滤的原因：后端的 `deptid` 参数**不生效**（传了照样返回全校活动，200 条里只有 58 条属于校青协）；`createtimeFrom/To` 传常见日期格式直接返回 0 条。所以程序拉全量后按 `deptid`/`deptname` 和 `createtime` 本地筛选、倒序排列，实测得到 79 个活动，`详情` 里能看到 `actcode`（活动编码）。
+
+  活动 `_id` 即 `activityid`，用于 `historyVolunteerDuration.do` 取该活动的权威签到名单。
 - 数据来源 `POST /activity/sign/historyVolunteerDuration.do`，分页取全量，每页 500、页间 350ms。
 - 志愿汇只返回「谁签到了」，所以未签到必须靠本地排班表：`data/roster.csv`，两列「姓名,学号」。样例见 `data/roster.sample.csv`。
 - 活动编码抓不到时，填 `manualCode` 直接显示，最稳。

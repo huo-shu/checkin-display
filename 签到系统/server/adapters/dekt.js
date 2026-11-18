@@ -317,40 +317,82 @@ export function createDektAdapter(stage, ctx) {
     },
 
     /**
-     * 帮操作人把 CAS 的账号密码填好，只留滑块给人点。
-     * 账密只在服务端读取，不返回给前端——避免管理后台账密泄露给大屏操作人。
+     * 帮操作人把 CAS 的账号密码填好，只留验证码/滑块给人。
+     *
+     * 这里踩过一个时序坑：从 dekt 跳到 CAS 是 302 链，`goto` 在 dekt 页 domcontentloaded 就返回了，
+     * 此时 URL 还不是 authserver。如果按 URL 判断，会误判成“已登录”并提前返回，
+     * 结果就是登录页空白、什么都没填。正确做法是直接等 `#username` 出现。
      */
     async fillLogin() {
       const cred = loadCred('dekt');
       if (!cred) return { ok: false, message: '未找到第二课堂账号密码文件（.local/第二课堂账号密码.txt）' };
 
       const p = await page();
-      if (!/authserver/i.test(p.url())) {
-        await p.goto(`${origin}/`, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
-        for (let i = 0; i < 10 && !/authserver/i.test(p.url()); i++) await new Promise((r) => setTimeout(r, 600));
-      }
-      if (!/authserver/i.test(p.url())) return { ok: true, message: '第二课堂已是登录状态' };
+      let hasForm = !!(await p.$('#username'));
 
-      await p.waitForSelector('#username', { timeout: 15000 }).catch(() => {});
-      const r = await p
-        .evaluate((name, pwd) => {
-          const set = (el, v) => {
+      if (!hasForm) {
+        await p.goto(`${origin}/sys/stu/activity`, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
+        // 等登录表单出现：跳转、CAS 渲染都在这个窗口里完成
+        hasForm = !!(await p.waitForSelector('#username', { timeout: 20000 }).catch(() => null));
+      }
+      if (!hasForm) return { ok: true, message: '第二课堂已是登录状态' };
+
+      // 逐步填写并回读校验，避免“设了但没生效”
+      const fill = async () =>
+        p.evaluate((user, pass) => {
+          const setVal = (el, v) => {
             if (!el) return false;
-            el.focus();
-            el.value = v;
+            const proto = el.tagName === 'INPUT' ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
+            const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+            setter.call(el, v); // 走原生 setter，框架的受控 input 也能收到
             el.dispatchEvent(new Event('input', { bubbles: true }));
             el.dispatchEvent(new Event('change', { bubbles: true }));
-            return true;
+            return el.value === v;
           };
-          const a = set(document.querySelector('#username'), name);
-          // 这套 CAS 有两个密码框：可见的 #password 和提交用的 #passwordText
-          const b = set(document.querySelector('#password'), pwd) || set(document.querySelector('#passwordText'), pwd);
-          return { a, b };
-        }, cred.user, cred.pass)
-        .catch(() => ({ a: false, b: false }));
+          const okUser = setVal(document.querySelector('#username'), user);
+          const okPwd = setVal(document.querySelector('#password'), pass);
+          return { okUser, okPwd, user: document.querySelector('#username')?.value || '', pwdLen: (document.querySelector('#password')?.value || '').length };
+        }, cred.user, cred.pass);
 
-      if (!r.a) return { ok: false, message: '没找到账号输入框，请在窗口里手动登录' };
-      return { ok: true, message: '账号密码已填好，请拖动滑块完成验证' };
+      let r = await fill().catch((e) => ({ error: e.message }));
+
+      // 兜底：有的浏览器/框架对程序赋值不认，改用真实键盘输入
+      if (!r.okUser || !r.okPwd) {
+        await p.click('#username').catch(() => {});
+        await p.keyboard.down('Control');
+        await p.keyboard.press('KeyA');
+        await p.keyboard.up('Control');
+        await p.type('#username', cred.user, { delay: 20 }).catch(() => {});
+        await p.click('#password').catch(() => {});
+        await p.type('#password', cred.pass, { delay: 20 }).catch(() => {});
+        r = await p
+          .evaluate(() => ({
+            user: document.querySelector('#username')?.value || '',
+            pwdLen: (document.querySelector('#password')?.value || '').length,
+          }))
+          .catch(() => ({ user: '', pwdLen: 0 }));
+        r.okUser = r.user === cred.user;
+      }
+
+      if (!r.okUser) return { ok: false, message: '没找到账号输入框，请在窗口里手动登录' };
+      return {
+        ok: true,
+        message: `已填好账号 ${cred.user} 和密码，请点「登录」（若出现验证码再输入）`,
+      };
+    },
+
+    /** 维护：清本站 cookie，用于验证冷启动或登录态卡死时重置 */
+    async resetSession() {
+      const p = await page();
+      const cdp = await p.createCDPSession();
+      const urls = [`${origin}/`, `https://auth.ncist.edu.cn/`];
+      const { cookies } = await cdp.send('Network.getCookies', { urls }).catch(() => ({ cookies: [] }));
+      for (const c of cookies) {
+        await cdp.send('Network.deleteCookies', { name: c.name, domain: c.domain, path: c.path }).catch(() => {});
+      }
+      await cdp.detach().catch(() => {});
+      await p.goto(`${origin}/`, { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => {});
+      return { ok: true, cleared: cookies.length };
     },
 
     async readCode() {
@@ -398,6 +440,19 @@ export function createDektAdapter(stage, ctx) {
       };
       ctx.audit?.({ ok: true, status: 200, url, method: 'GET', ms: 0, bytes: res.size, note: '亮码图片' });
       return cachedCode;
+    },
+
+    /** 诊断：把当前标签页截一张图，供人/多模态核对 */
+    async screenshot() {
+      const p = await page();
+      const dir = path.join(CALIB, '..', 'diag');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, 'shot.png');
+      await p.screenshot({ path: file }).catch(async () => {
+        // 页面很宽时按视口截
+        await p.screenshot({ path: file, captureBeyondViewport: false });
+      });
+      return file;
     },
 
     async listActivities() {

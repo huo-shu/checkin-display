@@ -296,12 +296,37 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // ---- 诊断：只读 POST 探测 ----
+    if (p === '/api/diag/zyh-post' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const adapter = engine.adapterForId('zyh');
+        if (typeof adapter.diagPost !== 'function') return sendJson(res, { ok: false, error: '不支持' }, 200);
+        return sendJson(res, { ok: true, ...(await adapter.diagPost(body.path, body.params || {})) });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
     // ---- 诊断：志愿汇活动列表结构 ----
     if (p === '/api/diag/zyh-activities' && req.method === 'POST') {
       try {
         const adapter = engine.adapterForId('zyh');
         if (typeof adapter.debugActivities !== 'function') return sendJson(res, { ok: false, error: '不支持' }, 200);
         return sendJson(res, { ok: true, ...(await adapter.debugActivities()) });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    // ---- 诊断：截图当前阶段页面（多模态核对用） ----
+    if (p === '/api/diag/shot' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const stageId = body.stageId || config.stages[engine.state.stageIndex].id;
+        const adapter = engine.adapterForId(stageId);
+        if (typeof adapter.screenshot !== 'function') return sendJson(res, { ok: false, error: '该阶段不支持截图' }, 200);
+        return sendJson(res, { ok: true, file: await adapter.screenshot() });
       } catch (e) {
         return sendJson(res, { ok: false, error: e.message }, 200);
       }

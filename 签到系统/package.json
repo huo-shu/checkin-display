@@ -1,0 +1,15 @@
+{
+  "name": "checkin-display",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "签到大屏：左侧活动编码/动态二维码，右侧未签到名单",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
+  },
+  "dependencies": {
+    "puppeteer-core": "^25.18.1"
+  }
+}

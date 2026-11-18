@@ -1,0 +1,64 @@
+{
+  "_说明": "真实平台配置。第二课堂的活动 ID 来自 2026-11-18 会话录制（防艾观影11.14）。所有操作均为只读：不导出、不审核、不写入。想用演示数据请看 config.demo.json。",
+  "server": {
+    "port": 7801,
+    "host": "127.0.0.1"
+  },
+  "activity": {
+    "name": "防艾观影11.14",
+    "date": "2026-11-14",
+    "venue": "致远楼阶梯教室7",
+    "org": "校青年志愿者协会",
+    "signature": "应急管理大学 青年志愿者协会"
+  },
+  "initialStageIndex": 0,
+  "stages": [
+    {
+      "id": "zyh",
+      "title": "志愿汇签到",
+      "adapter": "zyh",
+      "mode": "code",
+      "hint": "打开「志愿汇」App → 我的 → 活动签到 → 输入屏幕上的活动编码",
+      "filterByStage": null,
+      "config": {
+        "_note": "activityId 必填，不能用活动名匹配（平台是包含匹配，会命中往年同名活动）",
+        "activityId": "",
+        "activityTitle": "防艾观影11.14",
+        "activityDate": "2026-11-14",
+        "manualCode": "",
+        "codePageUrl": "/activity/sign/activity.do?id={activityId}",
+        "codeRegex": "活动编码[：:\\s]*([0-9]{4,10})",
+        "rosterFile": "data/roster.csv"
+      }
+    },
+    {
+      "id": "dekt",
+      "title": "第二课堂签到",
+      "adapter": "dekt",
+      "mode": "qr",
+      "hint": "访问 dekt.ncist.edu.cn → 活动验证 → 扫二维码验证",
+      "filterByStage": null,
+      "config": {
+        "_note": "activityId 可从活动验证列表里名单/亮码的请求里取；留空则按 activityName 在活动列表里精确匹配",
+        "host": "dekt.ncist.edu.cn",
+        "loginUrl": "http://dekt.ncist.edu.cn/",
+        "activityId": "71121247D66A454FA09C7BE621CAF264",
+        "activityName": "防艾观影11.14",
+        "pageSize": 500,
+        "_captureNote": "平台每 10 秒轮换一次亮码，取图节奏要小于该值",
+        "captureEveryMs": 6000
+      }
+    }
+  ],
+  "polling": {
+    "baseMs": 20000,
+    "minMs": 10000,
+    "maxIdleMs": 60000,
+    "maxBackoffMs": 180000,
+    "idleAfterMs": 120000
+  },
+  "display": {
+    "showRecent": true,
+    "notice": ""
+  }
+}

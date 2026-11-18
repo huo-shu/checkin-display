@@ -1,0 +1,37 @@
+{
+  "_说明": "演示配置，不访问任何平台。想在不登录的情况下看界面/流程时用它：复制为 config.json 即可。",
+  "server": { "port": 7801, "host": "127.0.0.1" },
+  "activity": {
+    "name": "防艾观影",
+    "date": "2026-11-18",
+    "venue": "学术报告厅",
+    "org": "校青年志愿者协会"
+  },
+  "initialStageIndex": 0,
+  "stages": [
+    {
+      "id": "zyh",
+      "title": "志愿汇签到",
+      "adapter": "mock",
+      "mode": "code",
+      "hint": "打开「志愿汇」App → 我的 → 活动签到 → 输入屏幕上的活动编码",
+      "config": { "count": 48 }
+    },
+    {
+      "id": "dekt",
+      "title": "第二课堂签到",
+      "adapter": "mock",
+      "mode": "qr",
+      "hint": "打开第二课堂 App → 活动签到 → 扫描屏幕二维码",
+      "config": { "count": 48 }
+    }
+  ],
+  "polling": {
+    "baseMs": 20000,
+    "minMs": 10000,
+    "maxIdleMs": 60000,
+    "maxBackoffMs": 180000,
+    "idleAfterMs": 120000
+  },
+  "display": { "showRecent": true, "notice": "" }
+}

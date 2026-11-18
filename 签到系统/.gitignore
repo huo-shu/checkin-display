@@ -1,0 +1,8 @@
+node_modules/
+data/browser-profile/
+data/record-profile/
+data/logs/
+data/shots/
+data/probe/
+data/record/
+data/session.json

@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>签到系统</title>
+<link rel="stylesheet" href="/assets/style.css" />
+</head>
+<body class="app" data-view="display">
+
+<header class="topbar">
+  <div class="brand"><span class="brand-dot"></span>签到系统</div>
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-view="display">大屏</button>
+    <button class="tab" data-view="console">控制台</button>
+  </nav>
+  <div class="stage-switch" id="stageSwitch"></div>
+  <div class="topbar-right">
+    <button class="btn top-login" id="btnPlatformLogin">登录第二课堂</button>
+    <button class="mini" id="btnFull">全屏</button>
+  </div>
+</header>
+
+<!-- ============================ 大屏 ============================ -->
+<div class="view view-display" id="view-display">
+  <div class="layout">
+    <section class="code-pane">
+      <header class="act-head">
+        <div>
+          <div class="act-name" id="actName">加载中…</div>
+          <div class="act-meta" id="actMeta"></div>
+        </div>
+        <div class="stage-rail" id="stageRail"></div>
+      </header>
+
+      <div class="code-card">
+        <div class="code-kind" id="codeKind">活动编码</div>
+        <div class="code-badge" id="codeBadge">静态编码</div>
+        <div class="code-value" id="codeValue">—</div>
+        <div class="qr-wrap" id="qrWrap" hidden><img class="qr-img" id="qrImg" alt="签到二维码" /></div>
+        <div class="code-empty" id="codeEmpty" hidden></div>
+        <div class="code-note" id="codeNote"></div>
+      </div>
+
+      <div class="hint-row">
+        <span class="arrow">→</span>
+        <span id="hintText"></span>
+      </div>
+
+      <div class="bottom-row">
+        <div class="recent-strip" id="recentStrip"></div>
+      </div>
+    </section>
+
+    <aside class="list-pane">
+      <div class="list-head">
+        <div class="list-title" id="listTitle">未签到</div>
+        <div class="list-count"><b id="mainCount">0</b><span id="totalCount"></span></div>
+      </div>
+      <div class="bar"><i id="barFill"></i></div>
+      <div class="banner" id="banner" hidden></div>
+      <ol class="people" id="people"></ol>
+      <div class="empty" id="emptyState" hidden></div>
+      <div class="list-foot">
+        <div class="sync-line"><i class="dot" id="syncDot"></i><span id="syncText">连接中…</span></div>
+        <div class="foot-actions">
+          <button class="mini" id="btnSpecial" hidden>特殊签到途径</button>
+          <button class="mini" id="btnCode">刷新二维码</button>
+          <button class="mini" id="btnSync">立即同步</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+  <div class="toast-wrap" id="toasts"></div>
+</div>
+
+<!-- ============================ 控制台 ============================ -->
+<div class="view view-console" id="view-console" hidden>
+  <div class="admin-wrap">
+    <div class="console-head">
+      <h1>控制台</h1>
+      <div class="sub">只读模式：不导出、不审核、不写入任何平台数据</div>
+    </div>
+
+    <div class="card login-card" id="loginCard">
+      <h2>操作人验证</h2>
+      <div id="loginForm">
+        <p class="warn-line">非校青协管理员请勿操作本系统。</p>
+        <div class="field"><label>姓名</label><input id="opName" maxlength="10" placeholder="2~10 个汉字" autocomplete="off" /></div>
+        <div class="field"><label>密码</label><input id="opPwd" type="password" placeholder="操作密码" autocomplete="off" /></div>
+        <div class="row-actions" style="margin-top:10px">
+          <button class="btn primary" id="btnLogin">进入控制台</button>
+          <span class="hint" id="loginMsg" style="align-self:center"></span>
+        </div>
+      </div>
+      <div id="loginDone" hidden>
+        <div class="op-line"><i class="op-dot"></i>当前操作人：<b id="opNameShow"></b><button class="link" id="btnLogout">注销</button></div>
+      </div>
+    </div>
+
+    <div class="grid2" id="consoleBody">
+      <div>
+        <div class="card">
+          <h2>当前状态</h2>
+          <dl class="kv" id="kv"></dl>
+        </div>
+
+        <div class="card">
+          <h2>应到名单</h2>
+          <dl class="kv" id="rosterKv"></dl>
+          <p class="hint" style="margin:10px 0 0">
+            第二课堂以报名名单为准（活动开始后报名已截止）；未签到 = 报名名单 − 验证状态为「已验证」。
+            志愿汇不提供应到名单，需本地排班表 CSV（姓名,学号）。
+          </p>
+        </div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h2>活动绑定 · <span id="bindStageName">第二课堂</span></h2>
+          <p class="hint" id="opMsg" style="margin:-4px 0 10px;min-height:16px"></p>
+          <dl class="kv" id="actCurrent"></dl>
+          <div class="row-actions" style="margin-top:12px">
+            <button class="btn primary" id="btnPullActs">从平台拉取近期活动</button>
+            <button class="btn" id="btnDump">导出接口结构</button>
+            <span class="hint" id="actMsg" style="align-self:center"></span>
+          </div>
+          <ul class="act-list" id="actList"></ul>
+        </div>
+
+        <div class="card">
+          <h2>第二课堂接口（已标定）</h2>
+          <dl class="kv" id="dektKv"></dl>
+          <p class="hint" style="margin:10px 0 0">
+            名单 <code>/sys/activitysignup/list</code>：按活动 ID 分页拉全量报名记录，用「验证状态」判断是否已签到。<br>
+            亮码 <code>/sys/activity/erCodeImg</code>：平台每 10 秒轮换，系统按 6 秒取图，不依赖亮码页自身的定时器。
+          </p>
+          <p class="hint" style="margin:8px 0 0">
+            若「字段识别」显示“未识别验证状态”，可在 config.json 手动指定 <code>verifyKey</code> / <code>nameKey</code> / <code>noKey</code>。
+          </p>
+        </div>
+
+        <div class="card">
+          <h2>请求日志</h2>
+          <div class="hint" id="logStats" style="margin-bottom:8px"></div>
+          <div style="max-height:300px;overflow:auto">
+            <table class="log-table">
+              <thead><tr><th>时间</th><th>方法</th><th>结果</th><th>耗时</th><th>地址</th></tr></thead>
+              <tbody id="logBody"></tbody>
+            </table>
+          </div>
+          <p class="hint" style="margin:10px 0 0">每次只读请求都落盘到 data/logs/，可用于核对频率。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/assets/display.js"></script>
+<script src="/assets/admin.js"></script>
+<script src="/assets/tabs.js"></script>
+</body>
+</html>

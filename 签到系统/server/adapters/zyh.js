@@ -48,15 +48,15 @@ export function createZyhAdapter(stage, ctx) {
     const rows = Array.isArray(json?.rows) ? json.rows : Array.isArray(json) ? json : [];
     const name = (r) => String(r.name || r.deptname || '').trim();
 
-    const hit =
-      rows.find((r) => name(r) === ORG_NAME) ||
-      rows.find((r) => name(r).includes(ORG_NAME)) ||
-      rows.find((r) => /青年志愿者/.test(name(r)) && !/学院|学部|书院|研究生院|团总支/.test(name(r)));
-
-    if (!hit) throw new Error(`未找到所属组织「${ORG_NAME}」，可在 config 里填 orgId`);
-    orgIdCache = String(hit._id);
+    const hit = rows.find((r) => name(r) === ORG_NAME) || rows.find((r) => name(r).includes(ORG_NAME));
+    const found = hit || rows.find((r) => /青年志愿者/.test(name(r)) && !/学院|学部|书院|研究生院|团总支/.test(name(r)));
+    if (!found) throw new Error(`未找到所属组织「${ORG_NAME}」，可在 config 里填 orgId`);
+    orgIdCache = String(found._id);
     return orgIdCache;
   }
+
+  const isOurOrg = (r) =>
+    String(r.deptid || '') === orgIdCache || String(r.deptname || '').trim() === ORG_NAME;
 
   async function page() {
     const p = await ctx.browser.pageFor(HOST, { url: BASE + '/' });
@@ -258,6 +258,10 @@ export function createZyhAdapter(stage, ctx) {
       if (cfg.manualCode) {
         return { kind: 'text', text: String(cfg.manualCode), note: '手动录入的编码' };
       }
+      // 活动编码在「签到活动管理」列表里才有值，选中活动时就带过来了
+      if (cfg.activityCode) {
+        return { kind: 'text', text: String(cfg.activityCode), note: '来自活动列表' };
+      }
       if (cachedCode) return cachedCode;
 
       const p = await page();
@@ -354,9 +358,11 @@ export function createZyhAdapter(stage, ctx) {
       const p = await page();
       const orgId = await resolveOrgId(p);
 
-      // 后端 total 不可信（约等于 rows+1），按页拉到没有新增为止
+      // 后端 total 不可信（约等于 rows+1）；按页拉，连续两页没有新的本组织活动就停。
+      // 实测通常 1 页就能覆盖近一个月的全部活动，比固定拉 5 页快 3~4 倍。
       const seen = new Set();
       const rows = [];
+      let dry = 0;
       for (let pageNo = 1; pageNo <= 5; pageNo++) {
         const json = await postAnywhere(p, '/activity/manage_cp/listFromCache.do', {
           title: '',
@@ -381,8 +387,11 @@ export function createZyhAdapter(stage, ctx) {
           rows.push(r);
           added += 1;
         }
-        if (list.length < 200 || added === 0) break;
-        await new Promise((r) => setTimeout(r, 300));
+        const fresh = list.filter(
+          (r) => Number(r.createtime) >= Date.now() - 30 * 24 * 3600 * 1000 && isOurOrg(r)
+        ).length;
+        dry = fresh ? 0 : dry + 1;
+        if (list.length < 200 || added === 0 || dry >= 2) break;
       }
       if (!rows.length) return { items: [], keys: [], note: '平台没有返回活动' };
 
@@ -396,7 +405,7 @@ export function createZyhAdapter(stage, ctx) {
       const since = Date.now() - 30 * 24 * 3600 * 1000;
       const items = rows
         // 后端 deptid 参数无效，必须本地按所属组织过滤
-        .filter((r) => String(r.deptid || '') === orgId || String(r.deptname || '').trim() === ORG_NAME)
+        .filter(isOurOrg)
         .filter((r) => Number(r.createtime) >= since)
         .sort((a, b) => Number(b.createtime) - Number(a.createtime))
         .map((r) => ({
@@ -445,18 +454,43 @@ export function createZyhAdapter(stage, ctx) {
         await new Promise((res) => setTimeout(res, 350)); // 分页之间留出间隔
       }
 
-      const signed = rows.map((r) => ({
-        id: String(r.volunteerid ?? r.vcode ?? r.mphone ?? ''),
-        name: r.volunteername || r.name || '',
-        no: String(r.vcode ?? r.studentId ?? ''),
-        raw: { value: r.value, hisduration: r.hisduration },
-      }));
+      const signed = rows.map((r) => {
+        // 该接口没有 signintime，签到时间在 updatetime（毫秒时间戳）
+        const raw = r.signintime || '';
+        const ts = Number(r.updatetime) || (raw ? Date.parse(String(raw).replace(' ', 'T')) : 0);
+        return {
+          id: String(r.volunteerid ?? r.vcode ?? r.mphone ?? ''),
+          name: r.volunteername || r.name || '',
+          // 志愿汇不展示志愿者编号，改为展示签到时间（名单按时间倒序，最新在最上面）
+          no: '',
+          signAt: Number.isFinite(ts) ? ts : 0,
+          signTime: raw,
+          raw: { value: r.value, hisduration: r.hisduration },
+        };
+      });
 
       return {
-        expected: null, // 志愿汇只给“已签到”，应到名单由本地排班表提供
+        expected: null, // 志愿汇只给“已签到”，不设应到名单
         signed,
-        source: `志愿汇 historyVolunteerDuration（${signed.length} 人）`,
+        source: `志愿汇 historyVolunteerDuration（${signed.length} 人，按签到时间倒序）`,
       };
+    },
+
+    /** 活动时间/地点：从签到页文本里读，读不到就留空，不用静态值顶替 */
+    async readMeta() {
+      const p = await page();
+      const texts = [];
+      for (const fr of p.frames()) {
+        const t = await fr.evaluate(() => document.body?.innerText || '').catch(() => '');
+        if (t) texts.push(t);
+      }
+      const all = texts.join('\n');
+      const pick = (re) => (all.match(re) || [])[1]?.trim() || '';
+      const time =
+        pick(/活动时间[：:]\s*([0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}[^\n]*)/) ||
+        pick(/([0-9]{4}-[0-9]{2}-[0-9]{2}\s+[0-9]{2}:[0-9]{2}\s*[-~至]\s*[0-9]{2}:[0-9]{2})/);
+      const venue = pick(/活动地点[：:]\s*([^\n]{2,40})/) || pick(/地\s*点[：:]\s*([^\n]{2,40})/);
+      return { time, venue, source: '志愿汇活动页' };
     },
   };
 }

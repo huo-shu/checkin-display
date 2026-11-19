@@ -1,43 +1,153 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from './paths.js';
+import { DATA, ROOT } from './paths.js';
 
 /**
- * 平台账号密码。
+ * 平台账号密码（可多条）。
  *
- * 为什么放在服务端而不是让操作人输入：管理后台的账密不应该出现在大屏操作人面前。
- * 文件沿用工作区既有的 .local/*.txt（第一行账号、第二行密码），不写进 config、不返回给前端。
+ * 为什么放在服务端：管理后台的账密不应该出现在大屏操作人面前。
+ * 存储：data/credentials.json，结构
+ *   { "zyh": [{ id, name, user, pass, active }], "dekt": [...] }
+ * 首次运行会从工作区既有的 .local/*.txt（第一行账号、第二行密码）种入一条。
+ *
+ * name 是给人看的标签（谁在用这个号），user/pass 才是登录凭据。
  */
 
-const FILES = {
+const FILE = path.join(DATA, 'credentials.json');
+const LEGACY = {
   zyh: '志愿汇账号密码.txt',
   dekt: '第二课堂账号密码.txt',
 };
 
-function candidateDirs() {
+function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function legacyDirs() {
   return [path.join(ROOT, '.local'), path.join(ROOT, '..', '.local'), path.join(ROOT, '..', '..', '.local')];
 }
 
-export function loadCred(kind) {
-  const name = FILES[kind];
-  if (!name) return null;
-  for (const dir of candidateDirs()) {
-    const file = path.join(dir, name);
-    try {
-      if (!fs.existsSync(file)) continue;
-      const lines = fs
-        .readFileSync(file, 'utf8')
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (lines.length >= 2) return { user: lines[0], pass: lines[1], file };
-    } catch {
-      /* 读不到就换下一个目录 */
+function seedFromLegacy() {
+  const out = { zyh: [], dekt: [] };
+  for (const kind of Object.keys(LEGACY)) {
+    for (const dir of legacyDirs()) {
+      const f = path.join(dir, LEGACY[kind]);
+      try {
+        if (!fs.existsSync(f)) continue;
+        const lines = fs
+          .readFileSync(f, 'utf8')
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (lines.length >= 2) {
+          out[kind].push({
+            id: newId(),
+            name: kind === 'zyh' ? '志愿汇管理员' : '第二课堂管理员',
+            user: lines[0],
+            pass: lines[1],
+            active: true,
+          });
+          break;
+        }
+      } catch {
+        /* 换下一个目录 */
+      }
     }
   }
-  return null;
+  return out;
+}
+
+let cache = null;
+
+function save() {
+  try {
+    fs.mkdirSync(DATA, { recursive: true });
+    fs.writeFileSync(FILE, JSON.stringify(cache, null, 2), 'utf8');
+  } catch (e) {
+    console.error('[credentials] 写入失败：', e.message);
+  }
+}
+
+function load() {
+  if (cache) return cache;
+  try {
+    if (fs.existsSync(FILE)) {
+      const raw = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+      cache = { zyh: Array.isArray(raw.zyh) ? raw.zyh : [], dekt: Array.isArray(raw.dekt) ? raw.dekt : [] };
+      return cache;
+    }
+  } catch {
+    /* 损坏则重新种入 */
+  }
+  cache = seedFromLegacy();
+  save();
+  return cache;
+}
+
+function normalize(kind) {
+  const key = String(kind || '');
+  if (!/^(zyh|dekt)$/.test(key)) throw new Error('未知平台：' + key);
+  return key;
+}
+
+/** 自动登录时取「当前启用」的那条 */
+export function loadCred(kind) {
+  const list = load()[normalize(kind)] || [];
+  const hit = list.find((x) => x.active) || list[0];
+  if (!hit || !hit.user) return null;
+  return { user: hit.user, pass: hit.pass, name: hit.name || '', id: hit.id };
 }
 
 export function hasCred(kind) {
   return !!loadCred(kind);
+}
+
+export function listCreds() {
+  const db = load();
+  return { zyh: db.zyh.map((x) => ({ ...x })), dekt: db.dekt.map((x) => ({ ...x })) };
+}
+
+export function upsertCred(kind, { id, name, user, pass }) {
+  const key = normalize(kind);
+  const db = load();
+  const list = db[key];
+  const clean = {
+    name: String(name || '').trim() || '未命名',
+    user: String(user || '').trim(),
+    pass: String(pass || ''),
+  };
+  if (!clean.user) throw new Error('账号不能为空');
+
+  if (id) {
+    const hit = list.find((x) => x.id === id);
+    if (!hit) throw new Error('账号不存在');
+    Object.assign(hit, clean);
+  } else {
+    list.push({ id: newId(), ...clean, active: list.length === 0 });
+  }
+  if (!list.some((x) => x.active) && list.length) list[0].active = true;
+  save();
+  return listCreds();
+}
+
+export function deleteCred(kind, id) {
+  const key = normalize(kind);
+  const db = load();
+  const list = db[key];
+  const idx = list.findIndex((x) => x.id === id);
+  if (idx < 0) throw new Error('账号不存在');
+  const wasActive = list[idx].active;
+  list.splice(idx, 1);
+  if (wasActive && list.length) list[0].active = true;
+  save();
+  return listCreds();
+}
+
+export function setActiveCred(kind, id) {
+  const key = normalize(kind);
+  const list = load()[key];
+  if (!list.some((x) => x.id === id)) throw new Error('账号不存在');
+  for (const x of list) x.active = x.id === id;
+  save();
+  return listCreds();
 }

@@ -12,6 +12,12 @@ const byName = new Intl.Collator('zh-Hans-CN', { usage: 'sort', sensitivity: 'ba
 // “刚签到”只认这个时间窗内的验证记录，避免把历史数据当成新签到
 const FRESH_MS = 10 * 60 * 1000;
 
+const fmtClock = (ts) => {
+  const d = new Date(Number(ts) || 0);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+
 /**
  * 轮询引擎。
  *
@@ -37,6 +43,7 @@ export class Engine {
     this.adapter = null;
     this.adapters = new Map();
     this.stageData = new Map();
+    this.metaCache = new Map();
     this.timer = null;
     this.codeTimer = null;
     this.busy = false;
@@ -72,6 +79,16 @@ export class Engine {
         requests: 0,
       },
       notice: config.display?.notice || '',
+      /** 大屏内容视图：flow / seat / dekt / zyh / late */
+      view: 'dekt',
+      views: { flow: { text: '', updatedAt: 0 }, seat: { file: '', updatedAt: 0 }, late: { files: [], updatedAt: 0 } },
+      /** 两个平台的登录状态各自独立 */
+      logins: {
+        zyh: { ok: false, at: 0, error: '' },
+        dekt: { ok: false, at: 0, error: '' },
+      },
+      /** 活动时间/地点：来自平台，不再用 config 里的静态值 */
+      meta: { time: '', venue: '', source: '', updatedAt: 0 },
       serverTime: Date.now(),
     };
   }
@@ -86,6 +103,29 @@ export class Engine {
       polling: this.config.polling,
       display: this.config.display,
     };
+  }
+
+  /** 切换大屏内容视图（流程说明/座位表/第二课堂/志愿汇/补签单） */
+  setView(view, views) {
+    const allowed = ['flow', 'seat', 'dekt', 'zyh', 'late'];
+    if (!allowed.includes(view)) throw new Error('未知视图');
+    this.state.view = view;
+    if (views) this.state.views = views;
+    this.emit();
+    return this.snapshot();
+  }
+
+  setViews(views) {
+    this.state.views = views;
+    this.emit();
+  }
+
+  /** 记录平台登录状态（两个平台互不影响） */
+  setLogin(platform, ok, error = '') {
+    if (!this.state.logins[platform]) return;
+    if (this.state.logins[platform].ok === ok && this.state.logins[platform].error === error) return;
+    this.state.logins[platform] = { ok, at: Date.now(), error };
+    this.emit();
   }
 
   /** 只暴露面板需要的少量配置，避免把整份 config 推到前端 */
@@ -245,11 +285,14 @@ export class Engine {
         sync.error = '';
         sync.reason = ready.reason || '';
         this.currentDelay = this.config.polling.maxIdleMs;
+        if (ready.needLogin) this.setLogin(stage.adapter, false, ready.reason || '未登录');
       } else {
+        this.setLogin(stage.adapter, true);
         sync.state = 'polling';
         this.emit();
         const data = await this.adapter.readRoster();
         this.applyRoster(stage, data);
+        await this.refreshMeta(stage);
         sync.state = 'ok';
         sync.lastOkAt = Date.now();
         sync.error = '';
@@ -280,6 +323,24 @@ export class Engine {
       sync.intervalMs = this.currentDelay;
       this.schedule();
       this.emit();
+    }
+  }
+
+  /** 活动时间/地点：以平台为准，5 分钟内不重复读 */
+  async refreshMeta(stage) {
+    if (!this.adapter || typeof this.adapter.readMeta !== 'function') return;
+    const key = this.cacheKeyOf(stage);
+    const hit = this.metaCache.get(key);
+    if (hit && Date.now() - hit < 5 * 60 * 1000) return;
+    try {
+      const m = await this.adapter.readMeta();
+      if (m && (m.time || m.venue)) {
+        this.state.meta = { time: m.time || '', venue: m.venue || '', source: m.source || '', updatedAt: Date.now() };
+        this.metaCache.set(key, Date.now());
+        this.emit();
+      }
+    } catch {
+      /* 读不到就保持原样，不阻塞轮询 */
     }
   }
 
@@ -320,14 +381,14 @@ export class Engine {
     const prev = this.stageData.get(cacheKey);
     const now = Date.now();
     const recent = prev?.recent ? [...prev.recent] : [];
+    const stampOf = (p) => Number(p.verifyAt) || Number(p.signAt) || now;
 
-    // 只把「确实刚验证」的人算作刚签到：
-    // 1) 必须相对本活动上一次快照是新增的；2) 验证时间必须落在 10 分钟窗口内。
-    // 少了第 2 条，首次加载/换活动时会把历史记录成批显示成“刚签到”。
+    // 只把「确实刚签到」的人算作刚签到：
+    // 1) 必须相对本活动上一次快照是新增的；2) 时间必须落在 10 分钟窗口内。
     if (prev && prev.signed.size) {
       for (const p of signed) {
         if (prev.signed.has(keyOf(p))) continue;
-        const at = Number(p.verifyAt) || now;
+        const at = stampOf(p);
         if (now - at > FRESH_MS) continue;
         recent.unshift({ name: p.name, no: p.no, at });
       }
@@ -338,12 +399,18 @@ export class Engine {
       .sort((a, b) => b.at - a.at)
       .slice(0, 6);
 
-    const unsigned = expected
-      .filter((p) => !signedKeys.has(keyOf(p)))
-      .sort((a, b) => byName.compare(a.name, b.name) || String(a.no).localeCompare(String(b.no)));
-    const signedList = [...signed].sort(
-      (a, b) => byName.compare(a.name, b.name) || String(a.no).localeCompare(String(b.no))
-    );
+    // 志愿汇只给已签到名单：按签到时间倒序，最新签到的排最上面
+    const signedList = stage.config?.signedOnly
+      ? signed
+          .map((p) => ({ ...p, time: p.signAt ? fmtClock(p.signAt) : '' }))
+          .sort((a, b) => (Number(b.signAt) || 0) - (Number(a.signAt) || 0))
+      : [...signed].sort((a, b) => byName.compare(a.name, b.name) || String(a.no).localeCompare(String(b.no)));
+
+    const unsigned = stage.config?.signedOnly
+      ? []
+      : expected
+          .filter((p) => !signedKeys.has(keyOf(p)))
+          .sort((a, b) => byName.compare(a.name, b.name) || String(a.no).localeCompare(String(b.no)));
 
     if (kept.length && kept[0].at > (prev?.lastSeenAt || 0)) {
       this.lastChangeAt = now;
@@ -357,12 +424,12 @@ export class Engine {
     });
 
     this.state.roster = {
-      expected: expected.length,
+      expected: stage.config?.signedOnly ? 0 : expected.length,
       signed: signed.length,
       unsigned,
       signedList,
-      listMode: expected.length ? 'unsigned' : 'signed',
-      missingRoster: !expected.length,
+      listMode: stage.config?.signedOnly ? 'signed' : expected.length ? 'unsigned' : 'signed',
+      missingRoster: !stage.config?.signedOnly && !expected.length,
       recent: kept,
       source: data.source || '',
     };
@@ -402,17 +469,18 @@ export class Engine {
   }
 
   /** 从平台列表里选定活动：写 selection.json、重建适配器、立刻重读 */
-  async selectActivity(stageId, { id, title }) {
+  async selectActivity(stageId, { id, title, code }) {
     const stage = this.config.stages.find((s) => s.id === stageId);
     if (!stage) throw new Error(`未知阶段：${stageId}`);
     if (!id) throw new Error('缺少活动 ID');
 
     stage.config = { ...stage.config, activityId: id };
+    if (code) stage.config.activityCode = String(code);
     if (title) {
       if (stage.adapter === 'dekt') stage.config.activityName = title;
       else stage.config.activityTitle = title;
     }
-    saveSelection(stageId, { id, title });
+    saveSelection(stageId, { id, title, code: code || '' });
 
     // 适配器在创建时缓存了活动 ID，换活动必须重建
     this.adapters.delete(stageId);
@@ -422,6 +490,8 @@ export class Engine {
       this.state.roster = { expected: 0, signed: 0, unsigned: [], signedList: [], listMode: 'unsigned', missingRoster: false, recent: [], source: '' };
       this.errorStreak = 0;
       this.currentDelay = this.config.polling.baseMs;
+      this.metaCache.delete(this.cacheKeyOf(stage));
+      this.state.meta = { time: '', venue: '', source: '', updatedAt: 0 };
       this.emit();
       await this.readCode({ quiet: true });
       await this.tick('切换活动');

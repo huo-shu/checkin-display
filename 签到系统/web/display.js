@@ -3,6 +3,13 @@ const $ = (id) => document.getElementById(id);
 
 const ACCENT = { zyh: '#d92b2b', dekt: '#1d4ed8' };
 const DEFAULT_ACCENT = '#0f172a';
+const VIEWS = [
+  ['flow', '流程说明'],
+  ['seat', '座位表'],
+  ['dekt', '第二课堂'],
+  ['zyh', '志愿汇'],
+  ['late', '补签单'],
+];
 
 let state = null;
 let clockOffset = 0;
@@ -10,6 +17,8 @@ let rowNodes = new Map();
 let listKey = '';
 let lastRecentAt = 0;
 let booted = false;
+let lateIndex = 0;
+let lastLateSig = '';
 
 const keyOf = (p) => String(p.no || p.id || p.name || '');
 
@@ -23,11 +32,150 @@ function groupDigits(text) {
   return text.replace(/(\d{3})(?=\d)/g, '$1 ');
 }
 
-function fmtMeta(a) {
-  return [a.date, a.venue, a.org].filter(Boolean).join(' · ');
+/* ---------------- 通用提示 ---------------- */
+
+function notify(msg) {
+  const wrap = $('toasts');
+  if (!wrap) return;
+  const el = document.createElement('div');
+  el.className = 'toast warn';
+  el.innerHTML = '<i>!</i><span></span>';
+  el.querySelector('span').textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 300);
+  }, 4200);
 }
 
-/* ---------------- 渲染 ---------------- */
+function toast(name) {
+  const wrap = $('toasts');
+  if (!wrap) return;
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = '<i>✓</i><span></span>';
+  el.querySelector('span').textContent = name + ' 已签到';
+  wrap.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 300);
+  }, 3600);
+}
+
+/** 统一的「没登录」提示 */
+function needLogin() {
+  notify('操作人未登录或已超时，请到控制台验证后再操作');
+}
+
+/* ---------------- 视图 ---------------- */
+
+function renderViewSwitch() {
+  const box = $('viewSwitch');
+  if (!box) return;
+  const cur = state.view;
+  const sig = cur + '|' + VIEWS.length;
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  box.className = 'seg view-switch';
+  box.innerHTML = '';
+  for (const [id, label] of VIEWS) {
+    const b = document.createElement('button');
+    b.className = 'seg-btn' + (id === cur ? ' on' : '');
+    b.textContent = label;
+    b.onclick = async () => {
+      const r = await fetch('/api/view', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ view: id }),
+      }).then((x) => x.json()).catch(() => ({}));
+      if (r && r.code === 'NEED_LOGIN') needLogin();
+    };
+    box.appendChild(b);
+  }
+}
+
+function renderPanes() {
+  const v = state.view || 'dekt';
+  $('pane-flow').hidden = v !== 'flow';
+  $('pane-seat').hidden = v !== 'seat';
+  $('pane-late').hidden = v !== 'late';
+  $('pane-platform').hidden = v !== 'dekt' && v !== 'zyh';
+}
+
+/* 流程说明：阅读器，字号/字体/颜色存在本机 */
+const DOC_KEY = 'checkin.docStyle';
+function docStyle() {
+  try {
+    return JSON.parse(localStorage.getItem(DOC_KEY) || '{}');
+  } catch {
+    return {};
+  }
+}
+function applyDocStyle() {
+  const s = docStyle();
+  const el = $('flowDoc');
+  if (!el) return;
+  el.style.fontSize = s.size || '28px';
+  el.style.fontFamily = s.family || '"Microsoft YaHei", system-ui, sans-serif';
+  el.style.color = s.color || '#0f172a';
+  el.style.lineHeight = s.lineHeight || '1.7';
+}
+
+function renderFlow() {
+  const text = state.views?.flow?.text || '';
+  const el = $('flowDoc');
+  if (el.dataset.sig !== String(state.views?.flow?.updatedAt || 0)) {
+    el.dataset.sig = String(state.views?.flow?.updatedAt || 0);
+    el.innerHTML = '';
+    if (!text.trim()) {
+      el.innerHTML = '<p class="doc-empty">尚未填写流程说明（控制台 → 视图内容 → 流程说明）</p>';
+    } else {
+      for (const line of text.split(/\n+/)) {
+        const p = document.createElement('p');
+        p.textContent = line;
+        el.appendChild(p);
+      }
+    }
+    applyDocStyle();
+  }
+}
+
+function renderSeat() {
+  const f = state.views?.seat?.file || '';
+  const img = $('seatImg');
+  const empty = $('seatEmpty');
+  if (!f) {
+    img.hidden = true;
+    empty.hidden = false;
+    return;
+  }
+  img.hidden = false;
+  empty.hidden = true;
+  const src = `/uploads/${f}?v=${state.views.seat.updatedAt || 0}`;
+  if (img.getAttribute('src') !== src) img.src = src;
+}
+
+function renderLate() {
+  const files = state.views?.late?.files || [];
+  const img = $('lateImg');
+  const empty = $('lateEmpty');
+  const nav = $('lateNav');
+  if (!files.length) {
+    img.hidden = true;
+    empty.hidden = false;
+    nav.hidden = true;
+    return;
+  }
+  if (lateIndex >= files.length) lateIndex = 0;
+  img.hidden = false;
+  empty.hidden = true;
+  nav.hidden = files.length < 2;
+  const src = `/uploads/${files[lateIndex]}?v=${state.views.late.updatedAt || 0}`;
+  if (img.getAttribute('src') !== src) img.src = src;
+  $('lateCounter').textContent = `${lateIndex + 1} / ${files.length}`;
+}
+
+/* ---------------- 平台视图 ---------------- */
 
 function applyAccent(stageMeta) {
   const accent = ACCENT[stageMeta?.id] || DEFAULT_ACCENT;
@@ -37,6 +185,7 @@ function applyAccent(stageMeta) {
 
 function renderStages() {
   const rail = $('stageRail');
+  if (!rail) return;
   const sig = state.stages.map((s) => s.id + s.status).join('|');
   if (rail.dataset.sig === sig) return;
   rail.dataset.sig = sig;
@@ -79,7 +228,6 @@ function renderCode() {
     value.hidden = true;
     wrap.hidden = true;
     empty.hidden = false;
-    const isQr = state.stageMeta.mode === 'qr';
     empty.innerHTML = '';
     const mark = document.createElement('div');
     mark.className = 'empty-mark';
@@ -92,10 +240,10 @@ function renderCode() {
     sub.textContent = c.note || '正在读取…';
     empty.append(mark, title, sub);
   }
+
   const sig = state.activity?.signature || '';
   const who = state.operator ? `操作人：${state.operator}` : '操作人：未登录';
-  const line = [sig, state.stageMeta.title, who].filter(Boolean).join('　');
-  $('codeNote').textContent = c.kind === 'none' ? '' : line;
+  $('codeNote').textContent = [sig, state.stageMeta.title, who].filter(Boolean).join('　');
 }
 
 function renderList() {
@@ -139,7 +287,7 @@ function renderList() {
       const expired = /过期/.test(state.sync.reason || '');
       mark = '!';
       title = expired ? '登录已过期' : '等待登录';
-      sub = expired ? '请在控制台重新登录第二课堂' : '请在控制台完成平台登录';
+      sub = '请点右上角「登录' + (state.stageMeta.adapter === 'dekt' ? '第二课堂' : '志愿汇') + '」';
       idle = true;
     } else if (sync === 'error') {
       mark = '!';
@@ -151,10 +299,10 @@ function renderList() {
       title = '已暂停';
       sub = '请在控制台查看原因';
       idle = true;
-    } else if (!r.expected) {
+    } else if (!r.signed) {
       mark = '…';
-      title = '暂无名单';
-      sub = '尚未读取到应到名单';
+      title = '暂无签到记录';
+      sub = '等待第一位同学签到';
       idle = true;
     }
     emptyEl.innerHTML = `<div class="ok-mark${idle ? ' idle' : ''}">${mark}</div><div class="empty-title">${title}</div>${
@@ -172,15 +320,19 @@ function renderList() {
       el.className = 'row';
       el.innerHTML = '<span class="idx"></span><span class="name"></span><span class="no"></span>';
       el.querySelector('.name').textContent = p.name || '—';
-      el.querySelector('.no').textContent = p.no || '';
       ol.appendChild(el);
       rec = { el };
       rowNodes.set(k, rec);
       el.classList.add('enter');
       setTimeout(() => el.classList.remove('enter'), 360);
     }
+    // 志愿汇展示签到时间，第二课堂展示学号
+    const right = p.time || p.no || '';
+    const cell = rec.el.querySelector('.no');
+    if (cell.textContent !== right) cell.textContent = right;
     const idx = rec.el.querySelector('.idx');
-    const want = String(i + 1).padStart(2, '0');
+    // 已签到按签到时间倒序：最上面是最后签到的人，序号也最大
+    const want = String(unsigned ? i + 1 : items.length - i).padStart(2, '0');
     if (idx.textContent !== want) idx.textContent = want;
     ol.appendChild(rec.el);
   });
@@ -196,6 +348,7 @@ function renderList() {
 
 function renderRecent() {
   const strip = $('recentStrip');
+  if (!strip) return;
   const recent = (state.roster.recent || []).slice(0, 3);
   if (!recent.length) {
     const signed = state.roster.signed || 0;
@@ -220,9 +373,7 @@ function syncText() {
 
   if (s.state === 'polling') return { cls: 'polling', text: '同步中…', tip: '' };
   if (s.state === 'error') return { cls: 'err', text: `同步失败 · ${nextIn}s 后重试`, tip: s.error };
-  if (s.state === 'login') {
-    return { cls: 'err', text: /过期/.test(s.reason || '') ? '登录已过期' : '等待登录', tip: s.reason };
-  }
+  if (s.state === 'login') return { cls: 'err', text: /过期/.test(s.reason || '') ? '登录已过期' : '等待登录', tip: s.reason };
   if (s.state === 'paused') return { cls: '', text: '已暂停', tip: s.reason };
   if (ago === null) return { cls: '', text: '准备中…', tip: '' };
   return {
@@ -233,62 +384,96 @@ function syncText() {
 }
 
 function renderFoot() {
-  if (!state) return;
+  if (!state || !$('syncDot')) return;
   const { cls, text, tip } = syncText();
   $('syncDot').className = 'dot ' + cls;
   $('syncText').textContent = text;
   $('syncText').title = tip || '';
 }
 
-function toast(name) {
-  const wrap = $('toasts');
-  const el = document.createElement('div');
-  el.className = 'toast';
-  el.innerHTML = '<i>✓</i><span></span>';
-  el.querySelector('span').textContent = name + ' 已签到';
-  wrap.appendChild(el);
-  setTimeout(() => {
-    el.classList.add('out');
-    setTimeout(() => el.remove(), 300);
-  }, 3600);
+/* ---------------- 顶栏登录按钮 ---------------- */
+
+function renderLoginButton() {
+  const btn = $('btnPlatformLogin');
+  if (!btn) return;
+  const platform = state.view === 'zyh' ? 'zyh' : state.view === 'dekt' ? 'dekt' : '';
+  if (!platform) {
+    btn.hidden = true;
+    return;
+  }
+  btn.hidden = false;
+  const label = platform === 'dekt' ? '第二课堂' : '志愿汇';
+  const logged = !!state.logins?.[platform]?.ok;
+  btn.disabled = logged;
+  btn.classList.toggle('done', logged);
+  btn.textContent = logged ? `已登录${label}` : `登录${label}`;
+  btn.dataset.platform = platform;
 }
 
-function notify(msg) {
-  const wrap = $('toasts');
-  const el = document.createElement('div');
-  el.className = 'toast warn';
-  el.innerHTML = '<i>!</i><span></span>';
-  el.querySelector('span').textContent = msg;
-  wrap.appendChild(el);
-  setTimeout(() => {
-    el.classList.add('out');
-    setTimeout(() => el.remove(), 300);
-  }, 5200);
-}
+$('btnPlatformLogin').addEventListener('click', async () => {
+  const btn = $('btnPlatformLogin');
+  const platform = btn.dataset.platform;
+  if (!platform) return;
+  if (!state.operator) return needLogin();
+  const label = platform === 'dekt' ? '第二课堂' : '志愿汇';
+  btn.disabled = true;
+  btn.textContent = '登录中…';
+  try {
+    const r = await fetch('/api/platform-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stageId: platform }),
+    }).then((x) => x.json());
+    if (r.code === 'NEED_LOGIN') {
+      needLogin();
+      return;
+    }
+    notify(r.message || (r.ok ? '已登录' : '登录失败'));
+  } catch {
+    notify('登录失败，请重试');
+  } finally {
+    btn.disabled = false;
+    renderLoginButton();
+  }
+});
+
+/* ---------------- 渲染入口 ---------------- */
 
 function render() {
   if (!state) return;
   applyAccent(state.stageMeta);
-  document.title = `${state.activity.name} · ${state.stageMeta.title}`;
-  $('actName').textContent = state.activity.name || '';
-  $('actMeta').textContent = fmtMeta(state.activity || {});
-  $('hintText').textContent = state.stageMeta.hint || '';
+  renderViewSwitch();
+  renderPanes();
 
-  renderStages();
-  renderCode();
-  renderList();
-  renderRecent();
-  renderFoot();
+  if (state.view === 'flow') renderFlow();
+  if (state.view === 'seat') renderSeat();
+  if (state.view === 'late') renderLate();
 
-  const recent = state.roster.recent || [];
-  const newest = recent[0]?.at || 0;
-  if (!booted) {
-    lastRecentAt = newest;
-    booted = true;
-  } else if (newest > lastRecentAt) {
-    recent.filter((r) => r.at > lastRecentAt).slice(0, 3).reverse().forEach((r) => toast(r.name));
-    lastRecentAt = newest;
+  if (state.view === 'dekt' || state.view === 'zyh') {
+    document.title = `${state.meta?.time || ''} · ${state.stageMeta.title}`;
+    $('actName').textContent = state.stageInfo?.activityName || '（未绑定活动）';
+    $('actMeta').textContent =
+      [state.meta?.time, state.meta?.venue].filter(Boolean).join(' · ') ||
+      (state.meta?.updatedAt ? '平台未提供时间/地点' : '时间/地点读取中…');
+    $('hintText').textContent = state.stageMeta.hint || '';
+    renderStages();
+    renderCode();
+    renderList();
+    renderRecent();
+    renderFoot();
+
+    const recent = state.roster.recent || [];
+    const newest = recent[0]?.at || 0;
+    if (!booted) {
+      lastRecentAt = newest;
+      booted = true;
+    } else if (newest > lastRecentAt) {
+      recent.filter((r) => r.at > lastRecentAt).slice(0, 3).reverse().forEach((r) => toast(r.name));
+      lastRecentAt = newest;
+    }
   }
+
+  renderLoginButton();
 }
 
 /* ---------------- 连接 ---------------- */
@@ -305,34 +490,38 @@ function connect() {
     }
   };
   es.onerror = () => {
-    $('syncDot').className = 'dot err';
-    $('syncText').textContent = '与本地服务断开，重连中…';
+    if ($('syncDot')) {
+      $('syncDot').className = 'dot err';
+      $('syncText').textContent = '与本地服务断开，重连中…';
+    }
   };
 }
 
 setInterval(renderFoot, 1000);
 
-$('btnSync').addEventListener('click', async () => {
+$('btnSync')?.addEventListener('click', async () => {
   const btn = $('btnSync');
   btn.disabled = true;
   btn.textContent = '同步中…';
   try {
-    await fetch('/api/sync', { method: 'POST' });
-  } catch { /* 忽略，SSE 会带回最新状态 */ }
+    const r = await fetch('/api/sync', { method: 'POST' }).then((x) => x.json());
+    if (r.code === 'NEED_LOGIN') needLogin();
+  } catch { /* SSE 会带回最新状态 */ }
   setTimeout(() => {
     btn.disabled = false;
     btn.textContent = '立即同步';
   }, 900);
 });
 
-$('btnCode').addEventListener('click', async () => {
+$('btnCode')?.addEventListener('click', async () => {
   const b = $('btnCode');
   const label = b.textContent;
   b.disabled = true;
   b.textContent = '刷新中…';
   try {
     const r = await fetch('/api/code/refresh', { method: 'POST' }).then((x) => x.json());
-    if (!r.ok) notify(r.error || r.message || '刷新失败');
+    if (r.code === 'NEED_LOGIN') needLogin();
+    else if (!r.ok) notify(r.error || r.message || '刷新失败');
   } catch {
     notify('刷新失败');
   }
@@ -342,18 +531,32 @@ $('btnCode').addEventListener('click', async () => {
   }, 900);
 });
 
-$('btnSpecial').addEventListener('click', async () => {
+$('btnSpecial')?.addEventListener('click', async () => {
   try {
     const r = await fetch('/api/special-code', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     }).then((x) => x.json());
-    if (r.code === 'NEED_LOGIN') return notify('请先在控制台验证操作人');
+    if (r.code === 'NEED_LOGIN') return needLogin();
     notify(r.ok ? r.message || '已生成一次性验证码' : r.error || '暂不可用');
   } catch {
     notify('请求失败');
   }
+});
+
+$('latePrev')?.addEventListener('click', () => {
+  const n = state?.views?.late?.files?.length || 0;
+  if (!n) return;
+  lateIndex = (lateIndex - 1 + n) % n;
+  renderLate();
+});
+
+$('lateNext')?.addEventListener('click', () => {
+  const n = state?.views?.late?.files?.length || 0;
+  if (!n) return;
+  lateIndex = (lateIndex + 1) % n;
+  renderLate();
 });
 
 document.addEventListener('keydown', (e) => {
@@ -363,8 +566,12 @@ document.addEventListener('keydown', (e) => {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen().catch(() => {});
   }
-  if (e.key === 's' || e.key === 'S') $('btnSync').click();
-  if (e.key === 'r' || e.key === 'R') $('btnCode').click();
+  if (e.key === 's' || e.key === 'S') $('btnSync')?.click();
+  if (e.key === 'r' || e.key === 'R') $('btnCode')?.click();
+  if (state?.view === 'late') {
+    if (e.key === 'ArrowLeft') $('latePrev')?.click();
+    if (e.key === 'ArrowRight') $('lateNext')?.click();
+  }
 });
 
 let idleTimer;
@@ -384,4 +591,7 @@ window.addEventListener('viewchange', () => {
 wake();
 
 connect();
+
+// 供控制台脚本复用
+window.__checkin = { notify, needLogin, getState: () => state };
 })();

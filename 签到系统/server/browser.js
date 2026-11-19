@@ -104,17 +104,23 @@ export class BrowserSession {
     }
 
     const pages = await b.pages();
-    let page = pages.find((p) => {
+    const urlOf = (p) => {
       try {
-        return p.url().includes(host);
+        return p.url();
       } catch {
-        return false;
+        return '';
       }
-    });
+    };
+
+    let page = pages.find((p) => !p.isClosed() && urlOf(p).includes(host));
+
+    // 没有目标标签页时，优先复用浏览器自带的 about:blank，避免多开一个空白页
     if (!page) {
-      page = await b.newPage();
+      const blank = pages.find((p) => !p.isClosed() && /^(about:blank|chrome:|edge:)/.test(urlOf(p) || 'about:blank'));
+      page = blank || (await b.newPage());
       if (url) await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});
     }
+
     this.tabs.set(host, page);
     // 只在人工触发的场景抢焦点，避免轮询每 20 秒把用户的窗口顶到最前
     if (focus) await page.bringToFront().catch(() => {});

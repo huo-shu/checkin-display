@@ -35,6 +35,7 @@ export function applySelection(config) {
     const s = sel[stage.id];
     if (!s || !s.id) continue;
     stage.config = { ...stage.config, activityId: s.id };
+    if (s.code) stage.config.activityCode = s.code;
     if (s.title) {
       if (stage.adapter === 'dekt') stage.config.activityName = s.title;
       else stage.config.activityTitle = s.title;

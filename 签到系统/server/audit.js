@@ -8,7 +8,7 @@ import { LOGS } from './paths.js';
  * 每个时间戳、每次耗时、成功与否都落盘，事后可直接统计峰值频率。
  */
 
-const RING_MAX = 300;
+const RING_MAX = 2000;
 const ring = [];
 
 function dayFile(d = new Date()) {
@@ -30,6 +30,21 @@ export function logRequest(entry) {
 
 export function recentRequests(n = 60) {
   return ring.slice(-n).reverse();
+}
+
+/** 分页：最新在前，page 从 1 开始 */
+export function requestPage(page = 1, size = 200) {
+  const items = [...ring].reverse();
+  const p = Math.max(1, Number(page) || 1);
+  const s = Math.max(1, Math.min(500, Number(size) || 200));
+  const total = items.length;
+  return {
+    items: items.slice((p - 1) * s, p * s),
+    page: p,
+    size: s,
+    total,
+    pages: Math.max(1, Math.ceil(total / s)),
+  };
 }
 
 export function requestStats() {

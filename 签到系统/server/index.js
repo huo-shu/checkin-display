@@ -5,9 +5,11 @@ import { loadConfig } from './config.js';
 import { ensureDirs, WEB, CALIB, CONFIG_FILE, DATA } from './paths.js';
 import { BrowserSession } from './browser.js';
 import { Engine } from './engine.js';
-import { logRequest, recentRequests, requestStats } from './audit.js';
+import { logRequest, recentRequests, requestStats, requestPage } from './audit.js';
 import { probe } from './probe.js';
-import { login, logout, operatorName, requireOperator, invalidate } from './auth.js';
+import { login, logout, operatorName, requireOperator, remainingMs } from './auth.js';
+import { loadCred, listCreds, upsertCred, deleteCred, setActiveCred } from './credentials.js';
+import { loadViews, setFlow, setSeat, setLate, setLastView, saveImage, removeLate, uploadPath, excelToPng } from './views.js';
 
 ensureDirs();
 
@@ -38,11 +40,15 @@ const engine = new Engine({
   onChange: (snap) => broadcast(snap),
 });
 
+const savedViews = loadViews();
+engine.state.views = savedViews;
+engine.state.view = savedViews.view || 'dekt';
+
 const clients = new Set();
 let lastSnapshot = null;
 
 function broadcast(snap) {
-  lastSnapshot = { ...snap, operator: operatorName() };
+  lastSnapshot = { ...snap, operator: operatorName(), authRemainMs: remainingMs() };
   const payload = `data: ${JSON.stringify(lastSnapshot)}\n\n`;
   for (const res of clients) {
     try {
@@ -56,13 +62,20 @@ function broadcast(snap) {
 // 控制类接口都要先过操作人校验；只读的状态/流不拦，否则大屏会白屏
 const PROTECTED = new Set([
   '/api/stage',
+  '/api/view',
+  '/api/views',
+  '/api/views/upload',
+  '/api/views/late/remove',
+  '/api/credentials',
+  '/api/credentials/delete',
+  '/api/credentials/active',
+  '/api/zyh/manual-code',
   '/api/sync',
   '/api/code/refresh',
   '/api/activities',
   '/api/activity/select',
   '/api/browser/open',
   '/api/platform-login',
-  '/api/diag/dump',
   '/api/diag/probe',
   '/api/diag/page',
   '/api/special-code',
@@ -157,7 +170,11 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (PROTECTED.has(p) && !requireOperator()) {
-      return sendJson(res, { ok: false, code: 'NEED_LOGIN', error: '请先填写操作人姓名与密码' }, 401);
+      return sendJson(
+        res,
+        { ok: false, code: 'NEED_LOGIN', error: '操作人未登录或已超时（60 秒无操作），请重新验证' },
+        401
+      );
     }
 
     // ---- 状态 ----
@@ -234,36 +251,11 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // ---- 诊断：原样落盘接口结构，用于标定未知字段 ----
-    if (p === '/api/diag/dump' && req.method === 'POST') {
-      const body = await readBody(req);
-      try {
-        const adapter = engine.adapterForId(body.stageId || 'dekt');
-        if (typeof adapter.dumpRaw !== 'function') return sendJson(res, { ok: false, error: '该阶段不支持诊断' }, 200);
-        const data = await adapter.dumpRaw();
-        const dir = path.join(DATA, 'diag');
-        fs.mkdirSync(dir, { recursive: true });
-        const file = path.join(dir, `dekt-${Date.now()}.json`);
-        fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
-        return sendJson(res, { ok: true, file });
-      } catch (e) {
-        return sendJson(res, { ok: false, code: e.code || '', error: e.message }, 200);
-      }
-    }
-
     if (p === '/api/activity/select' && req.method === 'POST') {
       const body = await readBody(req);
       try {
-        const stage = config.stages.find((s) => s.id === body.stageId);
-        const before = stage?.config?.activityId || '';
-        const snap = await engine.selectActivity(body.stageId, { id: body.id, title: body.title });
-        // 换了活动就注销操作人会话：避免上一场的人继续操作下一场
-        const changed = !!before && before !== body.id;
-        if (changed) {
-          invalidate();
-          broadcast(snap);
-        }
-        return sendJson(res, { ok: true, needLogin: changed, state: snap });
+        const snap = await engine.selectActivity(body.stageId, { id: body.id, title: body.title, code: body.code });
+        return sendJson(res, { ok: true, state: snap });
       } catch (e) {
         return sendJson(res, { ok: false, error: e.message }, 200);
       }
@@ -274,13 +266,19 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const stageId = body.stageId || config.stages[engine.state.stageIndex].id;
       try {
-        browser.allowLaunch = true;
+        browser.allowLaunch = true; // 只有显式点「登录」才允许拉起窗口
         const adapter = engine.adapterForId(stageId);
-        if (typeof adapter.autoLogin === 'function') return sendJson(res, await adapter.autoLogin());
-        if (typeof adapter.fillLogin === 'function') return sendJson(res, await adapter.fillLogin());
-        return sendJson(res, { ok: false, message: '该阶段不支持自动登录' }, 200);
+        let r;
+        if (typeof adapter.autoLogin === 'function') r = await adapter.autoLogin();
+        else if (typeof adapter.fillLogin === 'function') r = await adapter.fillLogin();
+        else r = { ok: false, message: '该阶段不支持自动登录' };
+        engine.setLogin(stageId, !!r.ok, r.ok ? '' : r.message || '');
+        return sendJson(res, r);
       } catch (e) {
+        engine.setLogin(stageId, false, e.message);
         return sendJson(res, { ok: false, code: e.code || '', message: e.message }, 200);
+      } finally {
+        browser.allowLaunch = false; // 复位：切阶段/轮询绝不能顺手拉浏览器
       }
     }
 
@@ -357,8 +355,135 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // ---- 大屏视图：流程说明 / 座位表 / 第二课堂 / 志愿汇 / 补签单 ----
+    if (p === '/api/view' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const view = setLastView(body.view);
+        const snap = engine.setView(view, loadViews());
+        return sendJson(res, { ok: true, view, state: snap });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p === '/api/views' && req.method === 'GET') {
+      return sendJson(res, { ok: true, views: loadViews() });
+    }
+
+    if (p === '/api/views' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        if (typeof body.flow === 'string') setFlow(body.flow);
+        engine.setViews(loadViews());
+        return sendJson(res, { ok: true, views: loadViews() });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p === '/api/views/upload' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const kind = body.kind === 'late' ? 'late' : 'seat';
+        if (kind === 'late' && (loadViews().late.files || []).length >= 5) {
+          return sendJson(res, { ok: false, error: '补签单最多 5 张，请先删除一张' }, 200);
+        }
+
+        let file;
+        if (body.excel) {
+          // Excel：解析后渲染成图片，只保留有内容的区域
+          const buf = Buffer.from(String(body.excel).replace(/^data:[^;]+;base64,/, ''), 'base64');
+          file = await excelToPng(buf, body.name);
+          if (kind === 'seat') setSeat(file);
+          else setLate([...(loadViews().late.files || []), file]);
+        } else {
+          file = saveImage(kind, body.dataUrl, body.name).file;
+        }
+
+        engine.setViews(loadViews());
+        return sendJson(res, { ok: true, file, views: loadViews() });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p === '/api/views/late/remove' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        removeLate(body.file);
+        engine.setViews(loadViews());
+        return sendJson(res, { ok: true, views: loadViews() });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    // ---- 账号管理（多条，写 data/credentials.json）----
+    if (p === '/api/credentials' && req.method === 'GET') {
+      return sendJson(res, { ok: true, credentials: listCreds() });
+    }
+
+    if (p === '/api/credentials' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const list = upsertCred(body.platform, body);
+        return sendJson(res, { ok: true, credentials: list });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p === '/api/credentials/delete' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const list = deleteCred(body.platform, body.id);
+        return sendJson(res, { ok: true, credentials: list });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p === '/api/credentials/active' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const list = setActiveCred(body.platform, body.id);
+        return sendJson(res, { ok: true, credentials: list });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    // ---- 志愿汇手动编码兜底 ----
+    if (p === '/api/zyh/manual-code' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const code = String(body.code || '').trim();
+        const stage = config.stages.find((s) => s.id === 'zyh');
+        if (!stage) throw new Error('未配置志愿汇阶段');
+        stage.config = { ...stage.config, manualCode: code };
+        engine.adapters.delete('zyh');
+        const snap = await engine.readCode({ quiet: false });
+        return sendJson(res, { ok: true, code: snap.text || '', state: engine.snapshot() });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
     if (p === '/api/logs') {
-      return sendJson(res, { ok: true, stats: requestStats(), logs: recentRequests(80) });
+      const page = Number(url.searchParams.get('page') || 1);
+      const size = Number(url.searchParams.get('size') || 200);
+      const pg = requestPage(page, size);
+      return sendJson(res, { ok: true, stats: requestStats(), logs: pg.items, page: pg.page, pages: pg.pages, total: pg.total });
+    }
+
+    // 上传的图片（座位表 / 补签单）
+    if (p.startsWith('/uploads/')) {
+      const file = uploadPath(p.slice('/uploads/'.length));
+      if (!file) return sendJson(res, { ok: false, error: 'not found' }, 404);
+      const buf = fs.readFileSync(file);
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      return res.end(buf);
     }
 
     if (p === '/api/config') {
@@ -440,7 +565,8 @@ setInterval(() => {
 
 await engine.start();
 
-server.listen(config.server.port, config.server.host, () => {
+const PORT = Number(process.env.PORT) || config.server.port;
+server.listen(PORT, config.server.host, () => {
   const base = `http://${config.server.host}:${config.server.port}`;
   console.log('');
   console.log('  签到大屏已启动');

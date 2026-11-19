@@ -205,6 +205,7 @@ export function createDektAdapter(stage, ctx) {
   let cachedCode = null;
   let resolvedId = cfg.activityId || '';
   let lastMapping = null;
+  let lastMeta = null;
 
   /** 固定复用同一标签页（BrowserSession 按 host 记，登录跳到 CAS 也不会认丢） */
   async function page() {
@@ -375,9 +376,25 @@ export function createDektAdapter(stage, ctx) {
       }
 
       if (!r.okUser) return { ok: false, message: '没找到账号输入框，请在窗口里手动登录' };
+
+      // 填完直接点「登录」，让平台把验证码弹出来，操作人只需输入验证码
+      let clicked = false;
+      try {
+        const btn = await p.$('#login_submit');
+        if (btn) {
+          await Promise.race([btn.click().catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+          clicked = true;
+          await new Promise((r) => setTimeout(r, 1200));
+        }
+      } catch {
+        /* 点不到就让操作人自己点 */
+      }
+
       return {
         ok: true,
-        message: `已填好账号 ${cred.user} 和密码，请点「登录」（若出现验证码再输入）`,
+        message: clicked
+          ? `已填好账号 ${cred.user} 并点击登录，请输入验证码`
+          : `已填好账号 ${cred.user} 和密码，请点「登录」`,
       };
     },
 
@@ -453,6 +470,22 @@ export function createDektAdapter(stage, ctx) {
         await p.screenshot({ path: file, captureBeyondViewport: false });
       });
       return file;
+    },
+
+    /** 活动时间/地点（来自平台；读不到就留空，不用静态配置顶替） */
+    async readMeta() {
+      if (lastMeta) return lastMeta;
+      try {
+        const p = await page();
+        const text = await p.evaluate(() => document.body?.innerText || '').catch(() => '');
+        const pick = (re) => (text.match(re) || [])[1]?.trim() || '';
+        const time = pick(/([0-9]{4}-[0-9]{2}-[0-9]{2}\s+[0-9]{2}:[0-9]{2}\s*[-~至]\s*[0-9]{2}:[0-9]{2})/);
+        const venue = pick(/活动地点[：:]\s*([^\n]{2,40})/) || pick(/地\s*点[：:]\s*([^\n]{2,40})/);
+        if (time || venue) lastMeta = { time, venue, source: '第二课堂活动页' };
+        return lastMeta || { time: '', venue: '', source: '' };
+      } catch {
+        return { time: '', venue: '', source: '' };
+      }
     },
 
     async listActivities() {
@@ -610,6 +643,17 @@ export function createDektAdapter(stage, ctx) {
         verified: verifyKey ? isVerified(r[verifyKey]) : false,
         verifyAt: verifyTimeKey ? parseTime(r[verifyTimeKey]) : 0,
       }));
+
+      // 报名记录里带活动起止时间，直接拿来展示，避免用 config 里的静态值
+      const first = rows[0] || {};
+      if (first.activity_start || first.activity_end) {
+        lastMeta = {
+          time: [first.activity_start, first.activity_end].filter(Boolean).join(' ~ '),
+          venue: String(first.activity_venue || first.activity_address || ''),
+          source: '第二课堂报名记录',
+        };
+      }
+      if (first.activity_name) lastMeta.title = String(first.activity_name);
 
       const signed = verifyKey ? people.filter((x) => x.verified) : [];
 

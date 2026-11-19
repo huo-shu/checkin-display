@@ -5,9 +5,9 @@
     "host": "127.0.0.1"
   },
   "activity": {
-    "name": "防艾观影11.14",
-    "date": "2026-11-14",
-    "venue": "致远楼阶梯教室7",
+    "name": "",
+    "date": "",
+    "venue": "",
     "org": "校青年志愿者协会",
     "signature": "应急管理大学 青年志愿者协会"
   },
@@ -18,17 +18,18 @@
       "title": "志愿汇签到",
       "adapter": "zyh",
       "mode": "code",
-      "hint": "打开「志愿汇」App → 我的 → 活动签到 → 输入屏幕上的活动编码",
+      "hint": "打开「志愿汇」App → 签到签退 → 输入屏幕上的活动编码",
       "filterByStage": null,
       "config": {
         "_note": "activityId 必填，不能用活动名匹配（平台是包含匹配，会命中往年同名活动）",
         "activityId": "",
-        "activityTitle": "防艾观影11.14",
+        "activityTitle": "",
         "activityDate": "2026-11-14",
         "manualCode": "",
         "codePageUrl": "/activity/sign/activity.do?id={activityId}",
         "codeRegex": "活动编码[：:\\s]*([0-9]{4,10})",
-        "rosterFile": "data/roster.csv"
+        "rosterFile": "",
+        "signedOnly": true
       }
     },
     {
@@ -43,7 +44,7 @@
         "host": "dekt.ncist.edu.cn",
         "loginUrl": "http://dekt.ncist.edu.cn/",
         "activityId": "71121247D66A454FA09C7BE621CAF264",
-        "activityName": "防艾观影11.14",
+        "activityName": "",
         "pageSize": 500,
         "_captureNote": "平台每 10 秒轮换一次亮码，取图节奏要小于该值",
         "captureEveryMs": 6000

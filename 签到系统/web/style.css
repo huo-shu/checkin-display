@@ -851,3 +851,72 @@ textarea { width: 100%; font-family: var(--mono); font-size: 12px; line-height: 
 @media (max-width: 900px) {
   .grid2 { grid-template-columns: 1fr; }
 }
+
+/* ============================ 五视图 ============================ */
+
+.view-switch .seg-btn { font-size: 12.5px; padding: 5px 12px; }
+
+.pane { position: absolute; inset: 0; }
+.pane-doc { overflow: auto; padding: 56px 8vw 80px; background: #fbfcfe; }
+.doc { max-width: 1100px; margin: 0 auto; }
+.doc p { margin: 0 0 0.75em; letter-spacing: 0.01em; text-align: justify; }
+.doc p:first-child { margin-top: 0; }
+.doc-empty { color: var(--muted-2); font-size: 20px; }
+
+.pane-image { display: grid; place-items: center; background: #0b1220; padding: 20px; }
+.pane-image img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 20px 60px -20px rgba(0,0,0,.6); }
+.pane-empty { color: #94a3b8; font-size: 18px; }
+.late-nav {
+  position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 18px;
+  background: rgba(15, 23, 42, .72); color: #fff; padding: 8px 16px; border-radius: 999px;
+  backdrop-filter: blur(6px);
+}
+.late-nav span { font-size: 14px; font-variant-numeric: tabular-nums; }
+.round {
+  width: 34px; height: 34px; border-radius: 50%; border: 0;
+  background: rgba(255,255,255,.14); color: #fff; font-size: 20px; line-height: 1;
+}
+.round:hover { background: rgba(255,255,255,.28); }
+
+/* 顶栏登录按钮三种状态 */
+.btn.top-login.done { background: #e8f6ec; color: #15733c; border-color: #bfe6cc; cursor: default; opacity: 1; }
+.btn.top-login:disabled { opacity: 1; }
+
+/* ============================ 控制台新增 ============================ */
+
+.sub-h { margin: 18px 0 8px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.mini-btn { padding: 5px 12px; font-size: 12.5px; }
+.mini-input { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; width: 180px; }
+.file-btn { display: inline-flex; align-items: center; }
+
+.flow-editor {
+  width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  font-family: inherit; font-size: 13.5px; line-height: 1.7; resize: vertical; color: var(--ink);
+}
+
+.cred-block { margin-bottom: 14px; }
+.cred-block h3 { margin: 10px 0 6px; font-size: 13px; color: var(--ink-2); }
+.cred-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cred-item {
+  display: grid; grid-template-columns: 96px 1fr 1fr auto; gap: 10px; align-items: center;
+  border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; font-size: 12.5px;
+}
+.cred-item.on { border-color: #bfe6cc; background: #f6fbf7; }
+.cred-item .c-name { font-weight: 600; }
+.cred-item .c-user { color: var(--ink-2); font-family: var(--mono); }
+.cred-item .c-pass { color: var(--muted); font-family: var(--mono); }
+.cred-item .c-ops { display: flex; gap: 8px; }
+.cred-empty { color: var(--muted-2); font-size: 12.5px; padding: 4px 2px; }
+.cred-form { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; }
+.cred-form input {
+  padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; min-width: 0;
+}
+
+.late-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; gap: 10px; flex-wrap: wrap; }
+.late-item { position: relative; width: 92px; font-size: 11px; color: var(--muted); text-align: center; }
+.late-item img { width: 92px; height: 64px; object-fit: cover; border-radius: 7px; border: 1px solid var(--line); display: block; }
+.late-item button { margin-top: 2px; }
+
+.view-display { position: relative; overflow: hidden; }
+.pane-platform { display: block; }

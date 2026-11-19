@@ -11,6 +11,8 @@ let logPage = 1;
 let logPages = 1;
 let creds = { zyh: [], dekt: [] };
 let credsLoaded = false;
+/** 会话剩余时间以本地时钟递减，避免 SSE 之间跳变 */
+let authTick = { at: 0, remain: 0 };
 let flowLoaded = false;
 
 const SYNC_LABEL = { ok: '正常', polling: '同步中', error: '失败', login: '待登录', paused: '已暂停', idle: '准备中' };
@@ -108,7 +110,8 @@ function renderAuth() {
   $('loginDone').hidden = !op;
   $('opNameShow').textContent = op;
   $('consoleBody').classList.toggle('locked', !op);
-  $('idleTip').textContent = op ? `剩余 ${Math.round((state.authRemainMs || 0) / 1000)}s 自动退出` : '';
+  const left = Math.max(0, authTick.remain - (Date.now() - authTick.at));
+  $('idleTip').textContent = op ? `剩余 ${Math.round(left / 1000)}s 自动退出` : '';
   // 账号列表是受保护接口，登录后才拉
   if (op && !credsLoaded) {
     credsLoaded = true;
@@ -143,6 +146,7 @@ function connect() {
   const es = new EventSource('/api/stream');
   es.onmessage = (ev) => {
     state = JSON.parse(ev.data);
+    authTick = { at: Date.now(), remain: Number(state.authRemainMs) || 0 };
     renderState();
   };
 }

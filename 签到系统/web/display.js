@@ -18,7 +18,7 @@ let listKey = '';
 let lastRecentAt = 0;
 let booted = false;
 let lateIndex = 0;
-let lastLateSig = '';
+let editingFlow = false;
 
 const keyOf = (p) => String(p.no || p.id || p.name || '');
 
@@ -32,7 +32,7 @@ function groupDigits(text) {
   return text.replace(/(\d{3})(?=\d)/g, '$1 ');
 }
 
-/* ---------------- 通用提示 ---------------- */
+/* ---------------- 提示 ---------------- */
 
 function notify(msg) {
   const wrap = $('toasts');
@@ -62,9 +62,19 @@ function toast(name) {
   }, 3600);
 }
 
-/** 统一的「没登录」提示 */
 function needLogin() {
   notify('操作人未登录或已超时，请到控制台验证后再操作');
+}
+
+async function api(url, body, method = 'POST') {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const json = await res.json().catch(() => ({ ok: false, error: '响应异常' }));
+  if (res.status === 401 || json.code === 'NEED_LOGIN') needLogin();
+  return json;
 }
 
 /* ---------------- 视图 ---------------- */
@@ -73,7 +83,7 @@ function renderViewSwitch() {
   const box = $('viewSwitch');
   if (!box) return;
   const cur = state.view;
-  const sig = cur + '|' + VIEWS.length;
+  const sig = cur;
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig;
   box.className = 'seg view-switch';
@@ -82,14 +92,7 @@ function renderViewSwitch() {
     const b = document.createElement('button');
     b.className = 'seg-btn' + (id === cur ? ' on' : '');
     b.textContent = label;
-    b.onclick = async () => {
-      const r = await fetch('/api/view', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ view: id }),
-      }).then((x) => x.json()).catch(() => ({}));
-      if (r && r.code === 'NEED_LOGIN') needLogin();
-    };
+    b.onclick = () => api('/api/view', { view: id });
     box.appendChild(b);
   }
 }
@@ -100,35 +103,26 @@ function renderPanes() {
   $('pane-seat').hidden = v !== 'seat';
   $('pane-late').hidden = v !== 'late';
   $('pane-platform').hidden = v !== 'dekt' && v !== 'zyh';
+
+  for (const row of document.querySelectorAll('.ft-row')) {
+    const forWhat = row.dataset.for;
+    row.hidden = forWhat === 'platform' ? v !== 'dekt' && v !== 'zyh' : forWhat !== v;
+  }
+  $('floatTools').hidden = document.body.dataset.view === 'console';
 }
 
-/* 流程说明：阅读器，字号/字体/颜色存在本机 */
-const DOC_KEY = 'checkin.docStyle';
-function docStyle() {
-  try {
-    return JSON.parse(localStorage.getItem(DOC_KEY) || '{}');
-  } catch {
-    return {};
-  }
-}
-function applyDocStyle() {
-  const s = docStyle();
-  const el = $('flowDoc');
-  if (!el) return;
-  el.style.fontSize = s.size || '28px';
-  el.style.fontFamily = s.family || '"Microsoft YaHei", system-ui, sans-serif';
-  el.style.color = s.color || '#0f172a';
-  el.style.lineHeight = s.lineHeight || '1.7';
-}
+/* ---------------- 流程说明 ---------------- */
 
 function renderFlow() {
-  const text = state.views?.flow?.text || '';
+  const f = state.views?.flow || {};
   const el = $('flowDoc');
-  if (el.dataset.sig !== String(state.views?.flow?.updatedAt || 0)) {
-    el.dataset.sig = String(state.views?.flow?.updatedAt || 0);
+  const sig = String(f.updatedAt || 0);
+  if (el.dataset.sig !== sig) {
+    el.dataset.sig = sig;
     el.innerHTML = '';
-    if (!text.trim()) {
-      el.innerHTML = '<p class="doc-empty">尚未填写流程说明（控制台 → 视图内容 → 流程说明）</p>';
+    const text = (f.text || '').trim();
+    if (!text) {
+      el.innerHTML = '<p class="doc-empty">尚未填写流程说明，点右下角「工具」开始编辑</p>';
     } else {
       for (const line of text.split(/\n+/)) {
         const p = document.createElement('p');
@@ -136,43 +130,110 @@ function renderFlow() {
         el.appendChild(p);
       }
     }
-    applyDocStyle();
   }
+  const s = f.style || {};
+  el.style.fontSize = (s.size || 30) + 'px';
+  el.style.fontFamily = s.family || '"Microsoft YaHei", system-ui, sans-serif';
+  el.style.color = s.color || '#0f172a';
+  el.style.lineHeight = String(s.lineHeight || 1.75);
+  el.style.textAlign = s.align || 'left';
+  el.style.fontWeight = s.bold ? '700' : '400';
+  $('pane-flow').style.background = s.bg || '#fbfcfe';
+}
+
+async function openFlowEditor() {
+  if (editingFlow) return;
+  editingFlow = true;
+  const mask = document.createElement('div');
+  mask.className = 'edit-mask';
+  mask.innerHTML = `
+    <div class="edit-box">
+      <div class="edit-title">编辑流程说明</div>
+      <textarea class="edit-area"></textarea>
+      <div class="edit-actions">
+        <button class="btn primary" data-act="save">保存</button>
+        <button class="btn" data-act="cancel">取消</button>
+      </div>
+    </div>`;
+  mask.querySelector('.edit-area').value = state.views?.flow?.text || '';
+  document.body.appendChild(mask);
+  const area = mask.querySelector('.edit-area');
+  area.focus();
+
+  const close = () => {
+    mask.remove();
+    editingFlow = false;
+  };
+  mask.querySelector('[data-act=cancel]').onclick = close;
+  mask.querySelector('[data-act=save]').onclick = async () => {
+    const r = await api('/api/views/flow', { text: area.value });
+    if (r.ok) {
+      notify('流程说明已保存');
+      close();
+    } else notify(r.error || '保存失败');
+  };
+}
+
+/* ---------------- 座位表 / 补签单 ---------------- */
+
+function applyTransform(img, t) {
+  const scale = Number(t?.scale || 1);
+  const sx = Number(t?.sx || 1);
+  const sy = Number(t?.sy || 1);
+  const dx = Number(t?.dx || 0);
+  const dy = Number(t?.dy || 0);
+  img.style.transform = `translate(${dx}px, ${dy}px) scale(${scale * sx}, ${scale * sy})`;
 }
 
 function renderSeat() {
-  const f = state.views?.seat?.file || '';
+  const s = state.views?.seat || {};
   const img = $('seatImg');
-  const empty = $('seatEmpty');
-  if (!f) {
+  if (!s.file) {
     img.hidden = true;
-    empty.hidden = false;
+    $('seatEmpty').hidden = false;
     return;
   }
   img.hidden = false;
-  empty.hidden = true;
-  const src = `/uploads/${f}?v=${state.views.seat.updatedAt || 0}`;
+  $('seatEmpty').hidden = true;
+  const src = `/uploads/${s.file}?v=${s.updatedAt || 0}`;
   if (img.getAttribute('src') !== src) img.src = src;
+  applyTransform(img, s.transform);
 }
 
 function renderLate() {
-  const files = state.views?.late?.files || [];
+  const items = state.views?.late?.items || [];
   const img = $('lateImg');
-  const empty = $('lateEmpty');
-  const nav = $('lateNav');
-  if (!files.length) {
+  if (!items.length) {
     img.hidden = true;
-    empty.hidden = false;
-    nav.hidden = true;
+    $('lateEmpty').hidden = false;
+    $('lateCounter').textContent = '0 / 0';
     return;
   }
-  if (lateIndex >= files.length) lateIndex = 0;
+  if (lateIndex >= items.length) lateIndex = 0;
   img.hidden = false;
-  empty.hidden = true;
-  nav.hidden = files.length < 2;
-  const src = `/uploads/${files[lateIndex]}?v=${state.views.late.updatedAt || 0}`;
+  $('lateEmpty').hidden = true;
+  const cur = items[lateIndex];
+  const src = `/uploads/${cur.file}?v=${state.views.late.updatedAt || 0}`;
   if (img.getAttribute('src') !== src) img.src = src;
-  $('lateCounter').textContent = `${lateIndex + 1} / ${files.length}`;
+  applyTransform(img, cur.transform);
+  $('lateCounter').textContent = `${lateIndex + 1} / ${items.length}`;
+}
+
+/** 把 transform 写回服务端（座位表只影响自己，补签单只影响当前这一张） */
+async function pushTransform(kind, t) {
+  const items = state.views?.late?.items || [];
+  const body = { kind, transform: t };
+  if (kind === 'late') {
+    if (!items.length) return;
+    body.file = items[lateIndex].file;
+  }
+  await api('/api/views/transform', body);
+}
+
+function currentTransform(kind) {
+  if (kind === 'seat') return { ...(state.views?.seat?.transform || {}) };
+  const items = state.views?.late?.items || [];
+  return { ...(items[lateIndex]?.transform || {}) };
 }
 
 /* ---------------- 平台视图 ---------------- */
@@ -181,23 +242,6 @@ function applyAccent(stageMeta) {
   const accent = ACCENT[stageMeta?.id] || DEFAULT_ACCENT;
   document.documentElement.style.setProperty('--accent', accent);
   document.documentElement.style.setProperty('--accent-soft', tint(accent, 0.09));
-}
-
-function renderStages() {
-  const rail = $('stageRail');
-  if (!rail) return;
-  const sig = state.stages.map((s) => s.id + s.status).join('|');
-  if (rail.dataset.sig === sig) return;
-  rail.dataset.sig = sig;
-  rail.innerHTML = '';
-  state.stages.forEach((s, i) => {
-    const el = document.createElement('div');
-    el.className = 'pill ' + (s.status === 'active' ? 'active' : s.status === 'done' ? 'done' : '');
-    el.style.setProperty('--pill', ACCENT[s.id] || DEFAULT_ACCENT);
-    el.innerHTML = `<b>${s.status === 'done' ? '✓' : i + 1}</b><span></span>`;
-    el.querySelector('span').textContent = s.title;
-    rail.appendChild(el);
-  });
 }
 
 function renderCode() {
@@ -259,12 +303,7 @@ function renderList() {
   $('barFill').style.width = Math.max(0, Math.min(100, pct)) + '%';
 
   const banner = $('banner');
-  if (r.missingRoster && !unsigned) {
-    banner.hidden = false;
-    banner.textContent = '未配置应到名单（roster.csv），无法算出“未签到”，当前显示平台已签到人员。';
-  } else {
-    banner.hidden = true;
-  }
+  banner.hidden = !(r.missingRoster && !unsigned);
 
   const ol = $('people');
   const emptyEl = $('emptyState');
@@ -284,9 +323,8 @@ function renderList() {
     let sub = '';
     let idle = false;
     if (sync === 'login') {
-      const expired = /过期/.test(state.sync.reason || '');
       mark = '!';
-      title = expired ? '登录已过期' : '等待登录';
+      title = '等待登录';
       sub = '请点右上角「登录' + (state.stageMeta.adapter === 'dekt' ? '第二课堂' : '志愿汇') + '」';
       idle = true;
     } else if (sync === 'error') {
@@ -326,12 +364,10 @@ function renderList() {
       el.classList.add('enter');
       setTimeout(() => el.classList.remove('enter'), 360);
     }
-    // 志愿汇展示签到时间，第二课堂展示学号
     const right = p.time || p.no || '';
     const cell = rec.el.querySelector('.no');
     if (cell.textContent !== right) cell.textContent = right;
     const idx = rec.el.querySelector('.idx');
-    // 已签到按签到时间倒序：最上面是最后签到的人，序号也最大
     const want = String(unsigned ? i + 1 : items.length - i).padStart(2, '0');
     if (idx.textContent !== want) idx.textContent = want;
     ol.appendChild(rec.el);
@@ -370,17 +406,12 @@ function syncText() {
   const now = Date.now() + clockOffset;
   const nextIn = Math.max(0, Math.round((s.nextAt - now) / 1000));
   const ago = s.lastOkAt ? Math.max(0, Math.round((now - s.lastOkAt) / 1000)) : null;
-
   if (s.state === 'polling') return { cls: 'polling', text: '同步中…', tip: '' };
   if (s.state === 'error') return { cls: 'err', text: `同步失败 · ${nextIn}s 后重试`, tip: s.error };
-  if (s.state === 'login') return { cls: 'err', text: /过期/.test(s.reason || '') ? '登录已过期' : '等待登录', tip: s.reason };
+  if (s.state === 'login') return { cls: 'err', text: '等待登录', tip: s.reason };
   if (s.state === 'paused') return { cls: '', text: '已暂停', tip: s.reason };
   if (ago === null) return { cls: '', text: '准备中…', tip: '' };
-  return {
-    cls: 'ok',
-    text: `${ago}s 前同步 · 下次 ${nextIn}s`,
-    tip: `每 ${Math.round(s.intervalMs / 1000)}s 一次 · ${s.reason || ''}`,
-  };
+  return { cls: 'ok', text: `${ago}s 前同步 · 下次 ${nextIn}s`, tip: `每 ${Math.round(s.intervalMs / 1000)}s 一次 · ${s.reason || ''}` };
 }
 
 function renderFoot() {
@@ -391,7 +422,7 @@ function renderFoot() {
   $('syncText').title = tip || '';
 }
 
-/* ---------------- 顶栏登录按钮 ---------------- */
+/* ---------------- 顶栏登录 ---------------- */
 
 function renderLoginButton() {
   const btn = $('btnPlatformLogin');
@@ -419,18 +450,8 @@ $('btnPlatformLogin').addEventListener('click', async () => {
   btn.disabled = true;
   btn.textContent = '登录中…';
   try {
-    const r = await fetch('/api/platform-login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stageId: platform }),
-    }).then((x) => x.json());
-    if (r.code === 'NEED_LOGIN') {
-      needLogin();
-      return;
-    }
-    notify(r.message || (r.ok ? '已登录' : '登录失败'));
-  } catch {
-    notify('登录失败，请重试');
+    const r = await api('/api/platform-login', { stageId: platform });
+    if (!r.code) notify(r.message || (r.ok ? '已登录' : '登录失败'));
   } finally {
     btn.disabled = false;
     renderLoginButton();
@@ -450,13 +471,11 @@ function render() {
   if (state.view === 'late') renderLate();
 
   if (state.view === 'dekt' || state.view === 'zyh') {
-    document.title = `${state.meta?.time || ''} · ${state.stageMeta.title}`;
     $('actName').textContent = state.stageInfo?.activityName || '（未绑定活动）';
     $('actMeta').textContent =
       [state.meta?.time, state.meta?.venue].filter(Boolean).join(' · ') ||
-      (state.meta?.updatedAt ? '平台未提供时间/地点' : '时间/地点读取中…');
+      (state.meta?.updatedAt ? '平台未提供时间/地点' : '');
     $('hintText').textContent = state.stageMeta.hint || '';
-    renderStages();
     renderCode();
     renderList();
     renderRecent();
@@ -474,9 +493,8 @@ function render() {
   }
 
   renderLoginButton();
+  renderFoot();
 }
-
-/* ---------------- 连接 ---------------- */
 
 function connect() {
   const es = new EventSource('/api/stream');
@@ -499,14 +517,133 @@ function connect() {
 
 setInterval(renderFoot, 1000);
 
+/* ---------------- 工具条 ---------------- */
+
+$('ftToggle').onclick = () => {
+  const p = $('ftPanel');
+  p.hidden = !p.hidden;
+};
+
+/* 流程说明样式 */
+async function saveFlowStyle(patch) {
+  const s = { ...(state.views?.flow?.style || {}), ...patch };
+  await api('/api/views/flow', { text: state.views?.flow?.text || '', style: s });
+}
+
+$('ftFlowEdit').onclick = () => {
+  if (!state.operator) return needLogin();
+  openFlowEditor();
+};
+$('ftFlowPlus').onclick = () => saveFlowStyle({ size: Math.min(96, (state.views?.flow?.style?.size || 30) + 4) });
+$('ftFlowMinus').onclick = () => saveFlowStyle({ size: Math.max(14, (state.views?.flow?.style?.size || 30) - 4) });
+$('ftFlowBold').onclick = () => saveFlowStyle({ bold: !state.views?.flow?.style?.bold });
+$('ftFlowFamily').onchange = (e) => saveFlowStyle({ family: e.target.value });
+$('ftFlowColor').oninput = (e) => saveFlowStyle({ color: e.target.value });
+$('ftFlowBg').oninput = (e) => saveFlowStyle({ bg: e.target.value });
+
+/* 座位表 */
+async function uploadFile(kind, file) {
+  if (!state.operator) return needLogin();
+  const res = await fetch(`/api/views/upload?kind=${kind}&name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
+  });
+  return res.json().catch(() => ({ ok: false, error: '上传失败' }));
+}
+
+$('seatFile').onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const r = await uploadFile('seat', f);
+  notify(r.ok ? '座位表已导入' : r.error || '导入失败');
+  e.target.value = '';
+};
+
+$('seatExcel').onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const r = await uploadFile('seat', f);
+  notify(r.ok ? '表格已转成图片' : r.error || '解析失败');
+  e.target.value = '';
+};
+
+$('seatIn').onclick = () => {
+  const t = currentTransform('seat');
+  t.scale = Math.min(4, (t.scale || 1) * 1.12);
+  pushTransform('seat', t);
+};
+$('seatOut').onclick = () => {
+  const t = currentTransform('seat');
+  t.scale = Math.max(0.2, (t.scale || 1) / 1.12);
+  pushTransform('seat', t);
+};
+$('seatWide').onclick = () => {
+  const t = currentTransform('seat');
+  t.sx = Math.min(3, (t.sx || 1) * 1.1);
+  pushTransform('seat', t);
+};
+$('seatTall').onclick = () => {
+  const t = currentTransform('seat');
+  t.sy = Math.min(3, (t.sy || 1) * 1.1);
+  pushTransform('seat', t);
+};
+$('seatReset').onclick = () => pushTransform('seat', { scale: 1, sx: 1, sy: 1, dx: 0, dy: 0 });
+
+/* 补签单 */
+$('lateFile').onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  const r = await uploadFile('late', f);
+  notify(r.ok ? '已添加补签单' : r.error || '导入失败');
+  e.target.value = '';
+};
+
+$('latePrev').onclick = () => {
+  const n = state?.views?.late?.items?.length || 0;
+  if (!n) return;
+  lateIndex = (lateIndex - 1 + n) % n;
+  renderLate();
+};
+$('lateNext').onclick = () => {
+  const n = state?.views?.late?.items?.length || 0;
+  if (!n) return;
+  lateIndex = (lateIndex + 1) % n;
+  renderLate();
+};
+$('lateIn').onclick = () => {
+  const t = currentTransform('late');
+  t.scale = Math.min(4, (t.scale || 1) * 1.12);
+  pushTransform('late', t);
+};
+$('lateOut').onclick = () => {
+  const t = currentTransform('late');
+  t.scale = Math.max(0.2, (t.scale || 1) / 1.12);
+  pushTransform('late', t);
+};
+$('lateReset').onclick = () => pushTransform('late', { scale: 1, sx: 1, sy: 1, dx: 0, dy: 0 });
+$('lateDel').onclick = async () => {
+  const items = state?.views?.late?.items || [];
+  if (!items.length) return;
+  if (!state.operator) return needLogin();
+  await api('/api/views/late/remove', { file: items[lateIndex].file });
+};
+
+/* 志愿汇编码兜底 */
+$('btnManualCode').onclick = async () => {
+  if (!state.operator) return needLogin();
+  const code = $('manualCode').value.trim();
+  if (!code) return ($('manualMsg').textContent = '请输入编码');
+  const r = await api('/api/zyh/manual-code', { code });
+  $('manualMsg').textContent = r.ok ? `已应用 ${r.code}` : r.error || '失败';
+};
+
+/* 底部按钮 */
 $('btnSync')?.addEventListener('click', async () => {
   const btn = $('btnSync');
   btn.disabled = true;
   btn.textContent = '同步中…';
-  try {
-    const r = await fetch('/api/sync', { method: 'POST' }).then((x) => x.json());
-    if (r.code === 'NEED_LOGIN') needLogin();
-  } catch { /* SSE 会带回最新状态 */ }
+  await api('/api/sync').catch(() => {});
   setTimeout(() => {
     btn.disabled = false;
     btn.textContent = '立即同步';
@@ -518,13 +655,8 @@ $('btnCode')?.addEventListener('click', async () => {
   const label = b.textContent;
   b.disabled = true;
   b.textContent = '刷新中…';
-  try {
-    const r = await fetch('/api/code/refresh', { method: 'POST' }).then((x) => x.json());
-    if (r.code === 'NEED_LOGIN') needLogin();
-    else if (!r.ok) notify(r.error || r.message || '刷新失败');
-  } catch {
-    notify('刷新失败');
-  }
+  const r = await api('/api/code/refresh').catch(() => ({}));
+  if (r && !r.ok && !r.code) notify(r.error || r.message || '刷新失败');
   setTimeout(() => {
     b.disabled = false;
     b.textContent = label;
@@ -532,33 +664,12 @@ $('btnCode')?.addEventListener('click', async () => {
 });
 
 $('btnSpecial')?.addEventListener('click', async () => {
-  try {
-    const r = await fetch('/api/special-code', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    }).then((x) => x.json());
-    if (r.code === 'NEED_LOGIN') return needLogin();
-    notify(r.ok ? r.message || '已生成一次性验证码' : r.error || '暂不可用');
-  } catch {
-    notify('请求失败');
-  }
+  const r = await api('/api/special-code').catch(() => ({}));
+  if (r?.code === 'NEED_LOGIN') return;
+  notify(r.ok ? r.message || '已生成' : r.error || '暂不可用');
 });
 
-$('latePrev')?.addEventListener('click', () => {
-  const n = state?.views?.late?.files?.length || 0;
-  if (!n) return;
-  lateIndex = (lateIndex - 1 + n) % n;
-  renderLate();
-});
-
-$('lateNext')?.addEventListener('click', () => {
-  const n = state?.views?.late?.files?.length || 0;
-  if (!n) return;
-  lateIndex = (lateIndex + 1) % n;
-  renderLate();
-});
-
+/* 键盘 */
 document.addEventListener('keydown', (e) => {
   if (document.body.dataset.view === 'console') return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '')) return;
@@ -574,24 +685,63 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
+/* 鼠标拖动平移（座位表/补签单） */
+let dragging = null;
+for (const id of ['seatImg', 'lateImg']) {
+  const img = $(id);
+  const kind = id === 'seatImg' ? 'seat' : 'late';
+  img.style.cursor = 'grab';
+  img.addEventListener('mousedown', (e) => {
+    if (!state.operator) return;
+    const t = currentTransform(kind);
+    dragging = { kind, startX: e.clientX, startY: e.clientY, dx: t.dx || 0, dy: t.dy || 0 };
+    img.style.cursor = 'grabbing';
+    e.preventDefault();
+  });
+  img.addEventListener('wheel', (e) => {
+    if (!state.operator) return;
+    e.preventDefault();
+    const t = currentTransform(kind);
+    t.scale = Math.max(0.2, Math.min(4, (t.scale || 1) * (e.deltaY > 0 ? 0.94 : 1.06)));
+    pushTransform(kind, t);
+  }, { passive: false });
+}
+window.addEventListener('mousemove', (e) => {
+  if (!dragging) return;
+  const t = currentTransform(dragging.kind);
+  t.dx = dragging.dx + (e.clientX - dragging.startX);
+  t.dy = dragging.dy + (e.clientY - dragging.startY);
+  dragging.cur = t;
+  const img = dragging.kind === 'seat' ? $('seatImg') : $('lateImg');
+  applyTransform(img, t);
+});
+window.addEventListener('mouseup', () => {
+  if (!dragging) return;
+  const { kind, cur } = dragging;
+  if (kind === 'seat') $('seatImg').style.cursor = 'grab';
+  else $('lateImg').style.cursor = 'grab';
+  dragging = null;
+  if (cur) pushTransform(kind, cur);
+});
+
 let idleTimer;
 function wake() {
   document.body.classList.remove('idle');
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
     if (document.body.dataset.view === 'display') document.body.classList.add('idle');
-  }, 8000);
+  }, 6000);
 }
 document.addEventListener('mousemove', wake);
 document.addEventListener('keydown', wake);
 window.addEventListener('viewchange', () => {
   if (document.body.dataset.view === 'console') document.body.classList.remove('idle');
+  if (state) renderPanes();
   wake();
 });
 wake();
 
 connect();
 
-// 供控制台脚本复用
-window.__checkin = { notify, needLogin, getState: () => state };
+window.__checkin = { notify, needLogin, api, getState: () => state };
 })();

@@ -7,9 +7,9 @@ import { BrowserSession } from './browser.js';
 import { Engine } from './engine.js';
 import { logRequest, recentRequests, requestStats, requestPage } from './audit.js';
 import { probe } from './probe.js';
-import { login, logout, operatorName, requireOperator, remainingMs } from './auth.js';
+import { login, logout, operatorName, requireOperator, remainingMs, touch } from './auth.js';
 import { loadCred, listCreds, upsertCred, deleteCred, setActiveCred } from './credentials.js';
-import { loadViews, setFlow, setSeat, setLate, setLastView, saveImage, removeLate, uploadPath, excelToPng } from './views.js';
+import { loadViews, setFlow, setTransform, setSeatFile, saveImageBuffer, setLastView, removeLate, uploadPath, excelToPng } from './views.js';
 
 ensureDirs();
 
@@ -62,9 +62,9 @@ function broadcast(snap) {
 // 控制类接口都要先过操作人校验；只读的状态/流不拦，否则大屏会白屏
 const PROTECTED = new Set([
   '/api/stage',
-  '/api/view',
-  '/api/views',
+  '/api/views/flow',
   '/api/views/upload',
+  '/api/views/transform',
   '/api/views/late/remove',
   '/api/credentials',
   '/api/credentials/delete',
@@ -110,12 +110,23 @@ function sendFile(res, file) {
   fs.createReadStream(file).pipe(res);
 }
 
+async function readRaw(req, limit = 24_000_000) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > limit) throw new Error('文件过大（上限 24MB）');
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function readBody(req) {
   const chunks = [];
   let size = 0;
   for await (const c of req) {
     size += c.length;
-    if (size > 1_000_000) throw new Error('请求体过大');
+    if (size > 24_000_000) throw new Error('请求体过大');
     chunks.push(c);
   }
   if (!chunks.length) return {};
@@ -356,25 +367,33 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- 大屏视图：流程说明 / 座位表 / 第二课堂 / 志愿汇 / 补签单 ----
+    // 切视图不需要操作人登录（只是换个显示内容），但仍会记录活跃时间
     if (p === '/api/view' && req.method === 'POST') {
       const body = await readBody(req);
       try {
+        touch();
         const view = setLastView(body.view);
-        const snap = engine.setView(view, loadViews());
+        const snap = await engine.setView(view, loadViews());
         return sendJson(res, { ok: true, view, state: snap });
       } catch (e) {
         return sendJson(res, { ok: false, error: e.message }, 200);
       }
     }
 
+    // 任意交互都续期（大屏/控制台切换、点击等）
+    if (p === '/api/touch' && req.method === 'POST') {
+      if (requireOperator()) return sendJson(res, { ok: true });
+      return sendJson(res, { ok: false, code: 'NEED_LOGIN' }, 200);
+    }
+
     if (p === '/api/views' && req.method === 'GET') {
       return sendJson(res, { ok: true, views: loadViews() });
     }
 
-    if (p === '/api/views' && req.method === 'POST') {
+    if (p === '/api/views/flow' && req.method === 'POST') {
       const body = await readBody(req);
       try {
-        if (typeof body.flow === 'string') setFlow(body.flow);
+        setFlow(body.text, body.style);
         engine.setViews(loadViews());
         return sendJson(res, { ok: true, views: loadViews() });
       } catch (e) {
@@ -382,27 +401,12 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    if (p === '/api/views/upload' && req.method === 'POST') {
+    if (p === '/api/views/transform' && req.method === 'POST') {
       const body = await readBody(req);
       try {
-        const kind = body.kind === 'late' ? 'late' : 'seat';
-        if (kind === 'late' && (loadViews().late.files || []).length >= 5) {
-          return sendJson(res, { ok: false, error: '补签单最多 5 张，请先删除一张' }, 200);
-        }
-
-        let file;
-        if (body.excel) {
-          // Excel：解析后渲染成图片，只保留有内容的区域
-          const buf = Buffer.from(String(body.excel).replace(/^data:[^;]+;base64,/, ''), 'base64');
-          file = await excelToPng(buf, body.name);
-          if (kind === 'seat') setSeat(file);
-          else setLate([...(loadViews().late.files || []), file]);
-        } else {
-          file = saveImage(kind, body.dataUrl, body.name).file;
-        }
-
+        setTransform(body.kind === 'late' ? 'late' : 'seat', body.file, body.transform);
         engine.setViews(loadViews());
-        return sendJson(res, { ok: true, file, views: loadViews() });
+        return sendJson(res, { ok: true, views: loadViews() });
       } catch (e) {
         return sendJson(res, { ok: false, error: e.message }, 200);
       }
@@ -412,6 +416,27 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       try {
         removeLate(body.file);
+        engine.setViews(loadViews());
+        return sendJson(res, { ok: true, views: loadViews() });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    // 图片/Excel 上传：直接收二进制，不再 base64（本地软件，没必要多 33% 开销）
+    if (p === '/api/views/upload' && req.method === 'POST') {
+      const kind = url.searchParams.get('kind') === 'late' ? 'late' : 'seat';
+      const name = decodeURIComponent(url.searchParams.get('name') || '');
+      const isExcel = /\.xlsx?$/i.test(name);
+      try {
+        const buf = await readRaw(req);
+        if (!buf.length) throw new Error('没有收到文件内容');
+        if (isExcel) {
+          const file = await excelToPng(buf, name);
+          setSeatFile(file);
+        } else {
+          saveImageBuffer(kind, buf, req.headers['content-type'] || 'image/png', name);
+        }
         engine.setViews(loadViews());
         return sendJson(res, { ok: true, views: loadViews() });
       } catch (e) {

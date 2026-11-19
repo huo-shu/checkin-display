@@ -920,3 +920,73 @@ textarea { width: 100%; font-family: var(--mono); font-size: 12px; line-height: 
 
 .view-display { position: relative; overflow: hidden; }
 .pane-platform { display: block; }
+
+/* ============================ 悬浮工具条 ============================ */
+
+.stage-box {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+  overflow: hidden;
+}
+.stage-box img {
+  max-width: none; max-height: none;
+  width: auto; height: auto;
+  transform-origin: center center;
+  user-select: none;
+  box-shadow: 0 20px 60px -20px rgba(0,0,0,.6);
+}
+.pane-image { position: absolute; inset: 0; background: #0b1220; }
+
+.float-tools { position: absolute; right: 18px; bottom: 18px; z-index: 30; }
+.ft-toggle {
+  border: 0; border-radius: 999px; padding: 9px 16px; font-size: 13px;
+  background: rgba(15,23,42,.82); color: #fff; backdrop-filter: blur(6px);
+  box-shadow: 0 8px 24px -8px rgba(0,0,0,.5);
+}
+.ft-panel {
+  position: absolute; right: 0; bottom: 44px;
+  display: flex; flex-direction: column; gap: 8px;
+  background: rgba(15,23,42,.9); padding: 10px; border-radius: 14px;
+  backdrop-filter: blur(10px); box-shadow: 0 16px 40px -12px rgba(0,0,0,.6);
+}
+.ft-row { display: flex; align-items: center; gap: 6px; }
+.ft-btn {
+  border: 0; border-radius: 8px; padding: 6px 10px; font-size: 12.5px;
+  background: rgba(255,255,255,.14); color: #fff;
+}
+.ft-btn:hover { background: rgba(255,255,255,.26); }
+.ft-btn.danger { background: rgba(220,38,38,.75); }
+.ft-sel, .ft-input {
+  border: 0; border-radius: 8px; padding: 6px 8px; font-size: 12.5px;
+  background: rgba(255,255,255,.14); color: #fff; max-width: 150px;
+}
+.ft-input::placeholder { color: rgba(255,255,255,.5); }
+.ft-color { display: flex; align-items: center; gap: 4px; font-size: 12px; color: rgba(255,255,255,.8); }
+.ft-color input { width: 26px; height: 22px; border: 0; background: transparent; padding: 0; }
+.ft-label { font-size: 12px; color: rgba(255,255,255,.75); min-width: 42px; text-align: center; }
+.file-btn { position: relative; }
+
+/* 流程编辑浮层 */
+.edit-mask {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+  background: rgba(15,23,42,.55); backdrop-filter: blur(3px);
+}
+.edit-box { width: min(1000px, 86vw); background: #fff; border-radius: 14px; padding: 18px; box-shadow: 0 30px 80px -20px rgba(0,0,0,.5); }
+.edit-title { font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+.edit-area {
+  width: 100%; min-height: 46vh; border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px; font-size: 15px; line-height: 1.7; font-family: inherit; resize: vertical;
+}
+.edit-actions { display: flex; gap: 10px; margin-top: 12px; justify-content: flex-end; }
+
+/* 控制台双列 */
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+@media (max-width: 1200px) { .grid-2 { grid-template-columns: 1fr; } }
+
+.bind-card.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+.cred-form[hidden] { display: none; }
+
+.view-switch.disabled { pointer-events: none; opacity: .35; filter: grayscale(.4); }
+
+/* 控制台里阶段切换整体失效（用 body 状态判断，避免被重渲染覆盖） */
+body[data-view='console'] .view-switch { pointer-events: none; opacity: .35; filter: grayscale(.4); }

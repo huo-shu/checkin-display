@@ -31,22 +31,17 @@
 
   <!-- 座位表 -->
   <section class="pane pane-image" id="pane-seat" hidden>
-    <img id="seatImg" alt="座位表" />
-    <div class="pane-empty" id="seatEmpty">尚未导入座位表（控制台 → 视图内容 → 座位表）</div>
+    <div class="stage-box"><img id="seatImg" alt="座位表" /></div>
+    <div class="pane-empty" id="seatEmpty">尚未导入座位表（右下角「工具」→ 导入）</div>
   </section>
 
   <!-- 补签单 -->
   <section class="pane pane-image" id="pane-late" hidden>
-    <img id="lateImg" alt="补签单" />
-    <div class="pane-empty" id="lateEmpty">尚未导入补签单（控制台 → 视图内容 → 补签单）</div>
-    <div class="late-nav" id="lateNav" hidden>
-      <button class="round" id="latePrev">‹</button>
-      <span id="lateCounter">1 / 1</span>
-      <button class="round" id="lateNext">›</button>
-    </div>
+    <div class="stage-box"><img id="lateImg" alt="补签单" /></div>
+    <div class="pane-empty" id="lateEmpty">尚未导入补签单（右下角「工具」→ 添加图片）</div>
   </section>
 
-  <!-- 平台签到（第二课堂 / 志愿汇） -->
+  <!-- 平台签到 -->
   <section class="pane pane-platform" id="pane-platform" hidden>
     <div class="layout">
       <section class="code-pane">
@@ -55,7 +50,6 @@
             <div class="act-name" id="actName">加载中…</div>
             <div class="act-meta" id="actMeta"></div>
           </div>
-          <div class="stage-rail" id="stageRail"></div>
         </header>
 
         <div class="code-card">
@@ -98,6 +92,55 @@
     </div>
   </section>
 
+  <!-- 悬浮工具条（按视图切换内容） -->
+  <div class="float-tools" id="floatTools">
+    <button class="ft-toggle" id="ftToggle" title="工具">工具</button>
+    <div class="ft-panel" id="ftPanel" hidden>
+      <div class="ft-row" data-for="flow">
+        <button class="ft-btn" id="ftFlowEdit">编辑</button>
+        <button class="ft-btn" id="ftFlowBold">B</button>
+        <button class="ft-btn" id="ftFlowMinus">A−</button>
+        <button class="ft-btn" id="ftFlowPlus">A+</button>
+        <select class="ft-sel" id="ftFlowFamily">
+          <option value='"Microsoft YaHei", system-ui, sans-serif'>微软雅黑</option>
+          <option value='"SimSun", serif'>宋体</option>
+          <option value='"KaiTi", "STKaiti", serif'>楷体</option>
+          <option value='"SimHei", sans-serif'>黑体</option>
+          <option value='Georgia, serif'>Georgia</option>
+        </select>
+        <label class="ft-color">字<input type="color" id="ftFlowColor" value="#0f172a" /></label>
+        <label class="ft-color">底<input type="color" id="ftFlowBg" value="#fbfcfe" /></label>
+      </div>
+
+      <div class="ft-row" data-for="seat">
+        <label class="ft-btn file-btn">导入图片<input type="file" id="seatFile" accept="image/*" hidden /></label>
+        <label class="ft-btn file-btn">导入 Excel<input type="file" id="seatExcel" accept=".xlsx,.xls" hidden /></label>
+        <button class="ft-btn" id="seatOut">−</button>
+        <button class="ft-btn" id="seatIn">+</button>
+        <button class="ft-btn" id="seatWide">横向</button>
+        <button class="ft-btn" id="seatTall">纵向</button>
+        <button class="ft-btn" id="seatReset">重置</button>
+      </div>
+
+      <div class="ft-row" data-for="late">
+        <label class="ft-btn file-btn">添加图片<input type="file" id="lateFile" accept="image/*" hidden /></label>
+        <button class="ft-btn" id="latePrev">‹</button>
+        <span class="ft-label" id="lateCounter">0 / 0</span>
+        <button class="ft-btn" id="lateNext">›</button>
+        <button class="ft-btn" id="lateOut">−</button>
+        <button class="ft-btn" id="lateIn">+</button>
+        <button class="ft-btn" id="lateReset">重置</button>
+        <button class="ft-btn danger" id="lateDel">删除</button>
+      </div>
+
+      <div class="ft-row" data-for="platform">
+        <input class="ft-input" id="manualCode" placeholder="志愿汇活动编码" />
+        <button class="ft-btn" id="btnManualCode">应用编码</button>
+        <span class="ft-label" id="manualMsg"></span>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-wrap" id="toasts"></div>
 </div>
 
@@ -106,13 +149,12 @@
   <div class="admin-wrap">
     <div class="console-head">
       <h1>控制台</h1>
-      <div class="sub">只读模式：不导出、不审核、不写入任何平台数据</div>
     </div>
 
     <div class="card login-card" id="loginCard">
       <h2>操作人验证</h2>
       <div id="loginForm">
-        <p class="warn-line">非校青协管理员请勿操作本系统。首次进入需验证，之后 60 秒无操作自动退出。</p>
+        <p class="warn-line">非校青协管理员请勿操作本系统。首次进入需验证，60 秒无操作自动退出。</p>
         <div class="field"><label>姓名</label><input id="opName" maxlength="10" placeholder="2~10 个汉字" autocomplete="off" /></div>
         <div class="field"><label>密码</label><input id="opPwd" type="password" placeholder="操作密码" autocomplete="off" /></div>
         <div class="row-actions" style="margin-top:10px">
@@ -128,8 +170,8 @@
       </div>
     </div>
 
-    <div class="grid2" id="consoleBody">
-      <div>
+    <div id="consoleBody">
+      <div class="grid-2">
         <div class="card">
           <h2>当前状态</h2>
           <dl class="kv" id="kv"></dl>
@@ -140,110 +182,71 @@
         </div>
 
         <div class="card">
-          <h2>名单</h2>
-          <dl class="kv" id="rosterKv"></dl>
-          <p class="hint" style="margin:10px 0 0">
-            第二课堂以报名名单为准，未签到 = 报名 − 已验证。志愿汇只提供已签到名单（按签到时间倒序）。
-          </p>
-        </div>
-      </div>
-
-      <div>
-        <div class="card">
-          <h2>活动绑定 · <span id="bindStageName">第二课堂</span></h2>
-          <p class="hint" id="opMsg" style="margin:-4px 0 10px;min-height:16px"></p>
-          <dl class="kv" id="actCurrent"></dl>
-          <div class="row-actions" style="margin-top:12px">
-            <button class="btn primary" id="btnPullActs">从平台拉取近期活动</button>
-            <span class="hint" id="actMsg" style="align-self:center"></span>
-          </div>
-          <ul class="act-list" id="actList"></ul>
-        </div>
-
-        <div class="card">
-          <h2>活动时间 / 地点</h2>
-          <dl class="kv" id="metaKv"></dl>
-          <p class="hint" style="margin:10px 0 0">来自平台活动页/报名记录；读不到时留空，不再使用固定文案。</p>
-        </div>
-      </div>
-    </div>
-
-    <div class="grid2">
-      <div>
-        <div class="card">
           <h2>平台账号</h2>
-          <p class="hint">可保存多条，勾选「启用」的那条用于自动登录。写入本地 <code>data/credentials.json</code>。</p>
+          <p class="hint">可保存多条，启用的那条用于自动登录；写入本地 <code>data/credentials.json</code>。</p>
+
           <div class="cred-block">
-            <h3>志愿汇</h3>
+            <h3>志愿汇<button class="btn mini-btn add-cred" data-platform="zyh" style="margin-left:8px">添加</button></h3>
             <ul class="cred-list" id="credZyh"></ul>
-            <div class="cred-form" data-platform="zyh">
-              <input class="i-name" placeholder="备注（如：张老师）" />
-              <input class="i-user" placeholder="账号" />
-              <input class="i-pass" placeholder="密码" />
-              <button class="btn mini-btn act-save">保存</button>
-            </div>
-          </div>
-          <div class="cred-block">
-            <h3>第二课堂</h3>
-            <ul class="cred-list" id="credDekt"></ul>
-            <div class="cred-form" data-platform="dekt">
+            <div class="cred-form" data-platform="zyh" hidden>
               <input class="i-name" placeholder="备注" />
               <input class="i-user" placeholder="账号" />
-              <input class="i-pass" placeholder="密码" />
+              <input class="i-pass" type="password" placeholder="密码" />
               <button class="btn mini-btn act-save">保存</button>
+              <button class="link act-cancel">取消</button>
+            </div>
+          </div>
+
+          <div class="cred-block">
+            <h3>第二课堂<button class="btn mini-btn add-cred" data-platform="dekt" style="margin-left:8px">添加</button></h3>
+            <ul class="cred-list" id="credDekt"></ul>
+            <div class="cred-form" data-platform="dekt" hidden>
+              <input class="i-name" placeholder="备注" />
+              <input class="i-user" placeholder="账号" />
+              <input class="i-pass" type="password" placeholder="密码" />
+              <button class="btn mini-btn act-save">保存</button>
+              <button class="link act-cancel">取消</button>
             </div>
           </div>
           <p class="hint" id="credMsg" style="min-height:16px"></p>
         </div>
       </div>
 
-      <div>
-        <div class="card">
-          <h2>视图内容</h2>
-
-          <h3 class="sub-h">流程说明</h3>
-          <textarea id="flowEditor" class="flow-editor" rows="5" placeholder="粘贴或输入今天的流程说明，保存后大屏显示"></textarea>
-          <div class="row-actions" style="margin-top:8px">
-            <button class="btn mini-btn" id="btnSaveFlow">保存并显示</button>
-            <span class="hint" id="flowMsg"></span>
+      <div class="grid-2">
+        <div class="card bind-card" data-stage="zyh">
+          <h2>活动绑定 · 志愿汇</h2>
+          <p class="hint bind-msg" style="min-height:16px"></p>
+          <dl class="kv bind-kv"></dl>
+          <div class="row-actions" style="margin-top:10px">
+            <button class="btn primary bind-pull">从平台拉取近期活动</button>
           </div>
-
-          <h3 class="sub-h">座位表</h3>
-          <div class="row-actions">
-            <label class="btn mini-btn file-btn">导入图片<input type="file" id="seatFile" accept="image/*" hidden /></label>
-            <label class="btn mini-btn file-btn">导入 Excel<input type="file" id="seatExcel" accept=".xlsx,.xls" hidden /></label>
-            <span class="hint" id="seatMsg"></span>
-          </div>
-
-          <h3 class="sub-h">补签单（最多 5 张）</h3>
-          <div class="row-actions">
-            <label class="btn mini-btn file-btn">添加图片<input type="file" id="lateFile" accept="image/*" hidden /></label>
-            <span class="hint" id="lateMsg"></span>
-          </div>
-          <ul class="late-list" id="lateList"></ul>
-
-          <h3 class="sub-h">志愿汇编码兜底</h3>
-          <div class="row-actions">
-            <input id="manualCode" class="mini-input" placeholder="平台读不到时手动输入" />
-            <button class="btn mini-btn" id="btnManualCode">应用</button>
-            <span class="hint" id="manualMsg"></span>
-          </div>
+          <ul class="act-list bind-list"></ul>
         </div>
 
-        <div class="card">
-          <h2>请求日志</h2>
-          <div class="hint" id="logStats" style="margin-bottom:8px"></div>
-          <div style="max-height:300px;overflow:auto">
-            <table class="log-table">
-              <thead><tr><th>时间</th><th>方法</th><th>结果</th><th>耗时</th><th>地址</th></tr></thead>
-              <tbody id="logBody"></tbody>
-            </table>
+        <div class="card bind-card" data-stage="dekt">
+          <h2>活动绑定 · 第二课堂</h2>
+          <p class="hint bind-msg" style="min-height:16px"></p>
+          <dl class="kv bind-kv"></dl>
+          <div class="row-actions" style="margin-top:10px">
+            <button class="btn primary bind-pull">从平台拉取近期活动</button>
           </div>
-          <div class="row-actions" style="margin-top:8px">
-            <button class="btn mini-btn" id="logPrev">上一页</button>
-            <span class="hint" id="logPage">1 / 1</span>
-            <button class="btn mini-btn" id="logNext">下一页</button>
-          </div>
+          <ul class="act-list bind-list"></ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>请求日志</h2>
+        <div class="hint" id="logStats" style="margin-bottom:8px"></div>
+        <div style="max-height:300px;overflow:auto">
+          <table class="log-table">
+            <thead><tr><th>时间</th><th>方法</th><th>结果</th><th>耗时</th><th>地址</th></tr></thead>
+            <tbody id="logBody"></tbody>
+          </table>
+        </div>
+        <div class="row-actions" style="margin-top:8px">
+          <button class="btn mini-btn" id="logPrev">上一页</button>
+          <span class="hint" id="logPage">1 / 1</span>
+          <button class="btn mini-btn" id="logNext">下一页</button>
         </div>
       </div>
     </div>

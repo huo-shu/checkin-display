@@ -121,7 +121,10 @@ export function upsertCred(kind, { id, name, user, pass }) {
   if (id) {
     const hit = list.find((x) => x.id === id);
     if (!hit) throw new Error('账号不存在');
-    Object.assign(hit, clean);
+    hit.name = clean.name;
+    hit.user = clean.user;
+    // 密码留空表示不修改，避免编辑时把密码洗掉
+    if (clean.pass) hit.pass = clean.pass;
   } else {
     list.push({ id: newId(), ...clean, active: list.length === 0 });
   }

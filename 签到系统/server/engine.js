@@ -105,12 +105,17 @@ export class Engine {
     };
   }
 
-  /** 切换大屏内容视图（流程说明/座位表/第二课堂/志愿汇/补签单） */
-  setView(view, views) {
+  /** 切换大屏内容视图；切到平台视图时同步切换轮询阶段 */
+  async setView(view, views) {
     const allowed = ['flow', 'seat', 'dekt', 'zyh', 'late'];
     if (!allowed.includes(view)) throw new Error('未知视图');
     this.state.view = view;
     if (views) this.state.views = views;
+
+    const idx = this.config.stages.findIndex((s) => s.id === view);
+    if (idx >= 0 && idx !== this.state.stageIndex) {
+      await this.activate(idx, { silent: true });
+    }
     this.emit();
     return this.snapshot();
   }

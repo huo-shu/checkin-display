@@ -3,20 +3,16 @@ const $ = (id) => document.getElementById(id);
 const hub = window.__checkin || {};
 const notify = hub.notify || (() => {});
 const needLogin = hub.needLogin || (() => {});
+const api = hub.api || (async () => ({}));
 
 let state = null;
-let actStage = 'dekt';
-let lastItems = [];
-let logPage = 1;
-let logPages = 1;
 let creds = { zyh: [], dekt: [] };
 let credsLoaded = false;
-/** 会话剩余时间以本地时钟递减，避免 SSE 之间跳变 */
+let logPage = 1;
+let logPages = 1;
 let authTick = { at: 0, remain: 0 };
-let flowLoaded = false;
 
 const SYNC_LABEL = { ok: '正常', polling: '同步中', error: '失败', login: '待登录', paused: '已暂停', idle: '准备中' };
-const ACCENT = { zyh: '#d92b2b', dekt: '#1d4ed8' };
 
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,44 +23,17 @@ const fmtTime = (ts) => {
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
 };
 
-function applyAccent(stageMeta) {
-  const accent = ACCENT[stageMeta?.id] || '#0f172a';
-  const n = parseInt(accent.slice(1), 16);
-  document.documentElement.style.setProperty('--accent', accent);
-  document.documentElement.style.setProperty('--accent-soft', `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, 0.08)`);
-}
-
-async function post(url, body) {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
-  });
-  const json = await res.json().catch(() => ({ ok: false, error: '响应异常' }));
-  if (res.status === 401 || json.code === 'NEED_LOGIN') {
-    $('consoleBody').classList.add('locked');
-    needLogin();
-  }
-  return json;
-}
-
 /* ---------- 渲染 ---------- */
 
 function renderState() {
   if (!state) return;
-  applyAccent(state.stageMeta);
 
-  const login = state.logins?.[actStage] || {};
   $('kv').innerHTML = [
     ['活动', state.stageInfo?.activityName || '（未绑定）'],
-    ['时间', state.meta?.time || '—'],
-    ['地点', state.meta?.venue || '—'],
-    ['当前视图', document.querySelector('#viewSwitch .seg-btn.on')?.textContent || '—'],
+    ['时间', state.meta?.time || '（平台未提供）'],
+    ['地点', state.meta?.venue || '（平台未提供）'],
     ['数据源', state.roster.source || '—'],
-    [
-      '签到码',
-      state.code.kind === 'image' ? '动态二维码（已取到）' : state.code.kind === 'text' ? state.code.text : state.code.note || '未获取',
-    ],
+    ['签到码', state.code.kind === 'image' ? '动态二维码（已取到）' : state.code.kind === 'text' ? state.code.text : state.code.note || '未获取'],
     ['名单', state.roster.expected ? `${state.roster.signed} / ${state.roster.expected}` : `已签到 ${state.roster.signed} 人`],
     ['同步状态', `${SYNC_LABEL[state.sync.state] || state.sync.state}${state.sync.error ? '：' + state.sync.error : ''}`],
     ['最近成功', state.sync.lastOkAt ? fmtTime(state.sync.lastOkAt) : '—'],
@@ -73,35 +42,9 @@ function renderState() {
     .map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`)
     .join('');
 
-  $('rosterKv').innerHTML = [
-    ['模式', state.roster.listMode === 'unsigned' ? '未签到' : '已签到'],
-    ['应到', state.roster.expected || '—（志愿汇不设应到）'],
-    ['已签到', state.roster.signed],
-    ['名单条数', (state.roster.listMode === 'unsigned' ? state.roster.unsigned.length : state.roster.signedList.length) + ' 行'],
-    ['数据新鲜度', state.sync.lastOkAt ? Math.round((Date.now() - state.sync.lastOkAt) / 1000) + ' 秒前' : '—'],
-  ]
-    .map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`)
-    .join('');
-
-  $('metaKv').innerHTML = [
-    ['时间', state.meta?.time || '（平台未提供）'],
-    ['地点', state.meta?.venue || '（平台未提供）'],
-    ['来源', state.meta?.source || '—'],
-    ['更新时间', state.meta?.updatedAt ? fmtTime(state.meta.updatedAt) : '—'],
-  ]
-    .map(([k, v]) => `<dt>${k}</dt><dd>${escapeHtml(v)}</dd>`)
-    .join('');
-
-  renderActCurrent();
-  updateCurrentMarks();
   renderAuth();
   renderLoginState();
-  renderLateList();
-
-  if (!flowLoaded) {
-    flowLoaded = true;
-    $('flowEditor').value = state.views?.flow?.text || '';
-  }
+  renderBinders();
 }
 
 function renderAuth() {
@@ -112,7 +55,6 @@ function renderAuth() {
   $('consoleBody').classList.toggle('locked', !op);
   const left = Math.max(0, authTick.remain - (Date.now() - authTick.at));
   $('idleTip').textContent = op ? `剩余 ${Math.round(left / 1000)}s 自动退出` : '';
-  // 账号列表是受保护接口，登录后才拉
   if (op && !credsLoaded) {
     credsLoaded = true;
     loadCreds();
@@ -125,22 +67,6 @@ function renderLoginState() {
   const d = state.logins?.dekt || {};
   $('loginState').textContent = `志愿汇：${z.ok ? '已登录' : '未登录'} · 第二课堂：${d.ok ? '已登录' : '未登录'}`;
 }
-
-function renderActCurrent() {
-  actStage = state?.stageMeta?.id || 'dekt';
-  const info = (state?.stagesInfo || []).find((s) => s.id === actStage) || {};
-  const bound = !!info.activityId;
-  $('bindStageName').textContent = actStage === 'dekt' ? '第二课堂' : '志愿汇';
-  $('actCurrent').innerHTML = [
-    ['已绑定', bound ? info.activityName || '—' : '（未绑定）'],
-    ['活动 ID', info.activityId || '（未绑定）'],
-    ['平台', info.host || (actStage === 'dekt' ? 'dekt.ncist.edu.cn' : 'vms.zyh365.com')],
-  ]
-    .map(([k, v]) => '<dt>' + k + '</dt><dd>' + escapeHtml(v) + '</dd>')
-    .join('');
-}
-
-/* ---------- 连接 ---------- */
 
 function connect() {
   const es = new EventSource('/api/stream');
@@ -158,7 +84,7 @@ async function doLogin() {
   const pwd = $('opPwd').value;
   if (!/^[\u4e00-\u9fa5]{2,10}$/.test(name)) return ($('loginMsg').textContent = '姓名需为 2~10 个汉字');
   if (!pwd) return ($('loginMsg').textContent = '请输入操作密码');
-  const r = await post('/api/login', { name, password: pwd });
+  const r = await api('/api/login', { name, password: pwd });
   $('loginMsg').textContent = r.ok ? '' : r.error || '登录失败';
   if (r.ok) {
     $('opPwd').value = '';
@@ -171,9 +97,8 @@ $('opPwd').addEventListener('keydown', (e) => e.key === 'Enter' && doLogin());
 $('opName').addEventListener('keydown', (e) => e.key === 'Enter' && $('opPwd').focus());
 
 $('btnLogout').onclick = async () => {
-  await post('/api/logout');
+  await api('/api/logout');
   $('loginMsg').textContent = '';
-  $('opName').focus();
 };
 
 $('btnRetryLogin').onclick = async () => {
@@ -182,7 +107,7 @@ $('btnRetryLogin').onclick = async () => {
   btn.disabled = true;
   btn.textContent = '登录中…';
   try {
-    const r = await post('/api/platform-login', { stageId: actStage });
+    const r = await api('/api/platform-login', { stageId: state.stageMeta.id });
     notify(r.message || (r.ok ? '已登录' : '登录失败'));
   } finally {
     btn.disabled = false;
@@ -190,42 +115,75 @@ $('btnRetryLogin').onclick = async () => {
   }
 };
 
-/* ---------- 活动绑定 ---------- */
+/* ---------- 活动绑定（两张卡各自独立） ---------- */
 
-$('btnPullActs').onclick = async () => {
-  const btn = $('btnPullActs');
-  btn.disabled = true;
-  $('actMsg').textContent = '拉取中…';
-  $('actList').innerHTML = '';
-  try {
-    const r = await fetch(`/api/activities?stage=${encodeURIComponent(actStage)}`).then((x) => x.json());
-    if (!r.ok) {
-      $('actMsg').textContent = r.code === 'AUTH_EXPIRED' ? '登录已过期，请先登录平台' : r.error || '拉取失败';
-      if (r.code === 'NEED_LOGIN') needLogin();
-      return;
-    }
-    if (!r.items?.length) {
-      $('actList').innerHTML = `<li class="act-empty">${escapeHtml(r.note || '没有拉到活动')}</li>`;
-      $('actMsg').textContent = '';
-      return;
-    }
-    $('actMsg').textContent = `拉到 ${r.items.length} 个活动`;
-    lastItems = r.items;
-    renderActList(r.items);
-  } catch (e) {
-    $('actMsg').textContent = '拉取失败：' + e.message;
-  } finally {
-    btn.disabled = false;
-  }
-};
+const binders = {};
 
-function currentActId() {
-  return (state?.stagesInfo || []).find((s) => s.id === actStage)?.activityId || '';
+function initBinder(card) {
+  const stageId = card.dataset.stage;
+  const b = {
+    stageId,
+    card,
+    msg: card.querySelector('.bind-msg'),
+    kv: card.querySelector('.bind-kv'),
+    list: card.querySelector('.bind-list'),
+    pull: card.querySelector('.bind-pull'),
+    items: [],
+  };
+  binders[stageId] = b;
+
+  b.pull.onclick = async () => {
+    if (!state?.operator) return needLogin();
+    b.pull.disabled = true;
+    b.msg.textContent = '拉取中…';
+    b.list.innerHTML = '';
+    try {
+      const r = await fetch(`/api/activities?stage=${encodeURIComponent(stageId)}`).then((x) => x.json());
+      if (!r.ok) {
+        b.msg.textContent = r.code === 'AUTH_EXPIRED' ? '登录已过期，请先登录平台' : r.error || '拉取失败';
+        return;
+      }
+      if (!r.items?.length) {
+        b.list.innerHTML = `<li class="act-empty">${escapeHtml(r.note || '没有拉到活动')}</li>`;
+        b.msg.textContent = '';
+        return;
+      }
+      b.msg.textContent = `拉到 ${r.items.length} 个活动`;
+      b.items = r.items;
+      renderList(b);
+    } catch (e) {
+      b.msg.textContent = '拉取失败：' + e.message;
+    } finally {
+      b.pull.disabled = false;
+    }
+  };
 }
 
-function updateCurrentMarks() {
-  const cur = currentActId();
-  for (const li of $('actList').children) {
+function renderBinders() {
+  for (const stageId of ['zyh', 'dekt']) {
+    const b = binders[stageId];
+    if (!b) continue;
+    const info = (state.stagesInfo || []).find((s) => s.id === stageId) || {};
+    const bound = !!info.activityId;
+    const active = state.stageMeta.id === stageId;
+    b.card.classList.toggle('active', active);
+    b.kv.innerHTML = [
+      ['已绑定', bound ? info.activityName || '—' : '（未绑定）'],
+      ['活动 ID', info.activityId || '（未绑定）'],
+      // 时间地点属于这个活动的详情，直接放这里
+      ['时间', active ? state.meta?.time || '（平台未提供）' : '切到该视图后读取'],
+      ['地点', active ? state.meta?.venue || '（平台未提供）' : '切到该视图后读取'],
+      ['来源', active ? state.meta?.source || '—' : '—'],
+    ]
+      .map(([k, v]) => '<dt>' + k + '</dt><dd>' + escapeHtml(v) + '</dd>')
+      .join('');
+    updateMarks(b);
+  }
+}
+
+function updateMarks(b) {
+  const cur = (state?.stagesInfo || []).find((s) => s.id === b.stageId)?.activityId || '';
+  for (const li of b.list.children) {
     if (!li.dataset.id) continue;
     const on = li.dataset.id === cur && li.dataset.dup !== '1';
     li.classList.toggle('on', on);
@@ -237,20 +195,16 @@ function updateCurrentMarks() {
       el.className = 'tag-cur';
       el.textContent = '当前';
       side.insertBefore(el, side.firstChild);
-    } else if (!on && tag) {
-      tag.remove();
-    }
+    } else if (!on && tag) tag.remove();
   }
 }
 
-function renderActList(items) {
-  const list = $('actList');
-  list.innerHTML = '';
-  const seenId = new Set();
-
-  for (const it of items) {
-    const dup = seenId.has(it.id);
-    seenId.add(it.id);
+function renderList(b) {
+  b.list.innerHTML = '';
+  const seen = new Set();
+  for (const it of b.items) {
+    const dup = seen.has(it.id);
+    seen.add(it.id);
 
     const li = document.createElement('li');
     li.className = 'act-item';
@@ -266,7 +220,7 @@ function renderActList(items) {
     m.className = 'm';
     m.textContent = [it.start, it.end].filter(Boolean).join(' → ') || it.id;
     main.append(t, m);
-    main.onclick = () => bindActivity(it);
+    main.onclick = () => bindActivity(b, it);
 
     const side = document.createElement('div');
     side.className = 'act-side';
@@ -290,29 +244,34 @@ function renderActList(items) {
     };
 
     li.append(main, side, det);
-    list.appendChild(li);
+    b.list.appendChild(li);
   }
-  updateCurrentMarks();
+  updateMarks(b);
 }
 
-async function bindActivity(it) {
-  $('actMsg').textContent = `正在绑定「${it.title}」…`;
+async function bindActivity(b, it) {
+  if (!state?.operator) return needLogin();
+  b.msg.textContent = `正在绑定「${it.title}」…`;
   const code = it.detail?.['活动编码'];
-  const r = await post('/api/activity/select', {
-    stageId: actStage,
+  const r = await api('/api/activity/select', {
+    stageId: b.stageId,
     id: it.id,
     title: it.title,
     code: code && code !== '—' ? code : '',
   });
   if (!r.ok) {
-    $('actMsg').textContent = r.error || '绑定失败';
+    b.msg.textContent = r.error || '绑定失败';
     return;
   }
-  $('actMsg').textContent = `已绑定「${it.title}」`;
-  if (lastItems.length) renderActList(lastItems);
+  b.msg.textContent = `已绑定「${it.title}」`;
+  if (b.items.length) renderList(b);
 }
 
 /* ---------- 账号管理 ---------- */
+
+function mask(pass) {
+  return pass ? '••••••' : '（未设置）';
+}
 
 function renderCreds() {
   for (const platform of ['zyh', 'dekt']) {
@@ -320,7 +279,7 @@ function renderCreds() {
     const list = creds[platform] || [];
     ul.innerHTML = '';
     if (!list.length) {
-      ul.innerHTML = '<li class="cred-empty">尚未配置</li>';
+      ul.innerHTML = '<li class="cred-empty">尚未配置，点上方「添加」</li>';
       continue;
     }
     for (const c of list) {
@@ -329,14 +288,14 @@ function renderCreds() {
       li.innerHTML = `
         <span class="c-name">${escapeHtml(c.name || '未命名')}</span>
         <span class="c-user">${escapeHtml(c.user || '')}</span>
-        <span class="c-pass">${escapeHtml(c.pass || '')}</span>
+        <span class="c-pass">${mask(c.pass)}</span>
         <span class="c-ops">
           <button class="link act-use">${c.active ? '已启用' : '启用'}</button>
           <button class="link act-edit">编辑</button>
           <button class="link act-del">删除</button>
         </span>`;
       li.querySelector('.act-use').onclick = async () => {
-        const r = await post('/api/credentials/active', { platform, id: c.id });
+        const r = await api('/api/credentials/active', { platform, id: c.id });
         if (r.ok) {
           creds = r.credentials;
           renderCreds();
@@ -344,15 +303,16 @@ function renderCreds() {
       };
       li.querySelector('.act-edit').onclick = () => {
         const form = document.querySelector(`.cred-form[data-platform="${platform}"]`);
+        form.hidden = false;
         form.querySelector('.i-name').value = c.name || '';
         form.querySelector('.i-user').value = c.user || '';
-        form.querySelector('.i-pass').value = c.pass || '';
+        form.querySelector('.i-pass').value = '';
+        form.querySelector('.i-pass').placeholder = '留空表示不修改';
         form.dataset.editId = c.id;
-        form.querySelector('.act-save').textContent = '更新';
       };
       li.querySelector('.act-del').onclick = async () => {
         if (!confirm(`删除账号「${c.name || c.user}」？`)) return;
-        const r = await post('/api/credentials/delete', { platform, id: c.id });
+        const r = await api('/api/credentials/delete', { platform, id: c.id });
         if (r.ok) {
           creds = r.credentials;
           renderCreds();
@@ -363,9 +323,27 @@ function renderCreds() {
   }
 }
 
+document.querySelectorAll('.add-cred').forEach((btn) => {
+  btn.onclick = () => {
+    if (!state?.operator) return needLogin();
+    const platform = btn.dataset.platform;
+    const form = document.querySelector(`.cred-form[data-platform="${platform}"]`);
+    form.hidden = false;
+    form.dataset.editId = '';
+    form.querySelectorAll('input').forEach((i) => (i.value = ''));
+    form.querySelector('.i-pass').placeholder = '密码';
+    form.querySelector('.i-name').focus();
+  };
+});
+
 for (const form of document.querySelectorAll('.cred-form')) {
   const platform = form.dataset.platform;
+  form.querySelector('.act-cancel').onclick = () => {
+    form.hidden = true;
+    form.dataset.editId = '';
+  };
   form.querySelector('.act-save').onclick = async () => {
+    if (!state?.operator) return needLogin();
     const body = {
       platform,
       id: form.dataset.editId || '',
@@ -373,16 +351,13 @@ for (const form of document.querySelectorAll('.cred-form')) {
       user: form.querySelector('.i-user').value,
       pass: form.querySelector('.i-pass').value,
     };
-    const r = await post('/api/credentials', body);
-    if (!r.ok) {
-      $('credMsg').textContent = r.error || '保存失败';
-      return;
-    }
+    const r = await api('/api/credentials', body);
+    if (!r.ok) return ($('credMsg').textContent = r.error || '保存失败');
     creds = r.credentials;
     $('credMsg').textContent = '已保存';
+    form.hidden = true;
     form.dataset.editId = '';
     form.querySelectorAll('input').forEach((i) => (i.value = ''));
-    form.querySelector('.act-save').textContent = '保存';
     renderCreds();
   };
 }
@@ -394,92 +369,6 @@ async function loadCreds() {
     renderCreds();
   }
 }
-
-/* ---------- 视图内容 ---------- */
-
-$('btnSaveFlow').onclick = async () => {
-  const r = await post('/api/views', { flow: $('flowEditor').value });
-  $('flowMsg').textContent = r.ok ? '已保存，切到「流程说明」查看' : r.error || '保存失败';
-};
-
-function readAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const fr = new FileReader();
-    fr.onload = () => resolve(fr.result);
-    fr.onerror = () => reject(new Error('读取文件失败'));
-    fr.readAsDataURL(file);
-  });
-}
-
-$('seatFile').onchange = async (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  $('seatMsg').textContent = '上传中…';
-  try {
-    const dataUrl = await readAsDataUrl(f);
-    const r = await post('/api/views/upload', { kind: 'seat', name: f.name, dataUrl });
-    $('seatMsg').textContent = r.ok ? '已导入' : r.error || '导入失败';
-  } catch (err) {
-    $('seatMsg').textContent = err.message;
-  }
-  e.target.value = '';
-};
-
-$('seatExcel').onchange = async (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  $('seatMsg').textContent = '解析表格并生成图片…';
-  try {
-    const dataUrl = await readAsDataUrl(f);
-    const r = await post('/api/views/upload', { kind: 'seat', name: f.name, excel: dataUrl });
-    $('seatMsg').textContent = r.ok ? '已提取有效区域并生成图片' : r.error || '解析失败';
-  } catch (err) {
-    $('seatMsg').textContent = err.message;
-  }
-  e.target.value = '';
-};
-
-$('lateFile').onchange = async (e) => {
-  const f = e.target.files?.[0];
-  if (!f) return;
-  $('lateMsg').textContent = '上传中…';
-  try {
-    const dataUrl = await readAsDataUrl(f);
-    const r = await post('/api/views/upload', { kind: 'late', name: f.name, dataUrl });
-    $('lateMsg').textContent = r.ok ? '已添加' : r.error || '导入失败';
-  } catch (err) {
-    $('lateMsg').textContent = err.message;
-  }
-  e.target.value = '';
-};
-
-function renderLateList() {
-  const ul = $('lateList');
-  if (!ul) return;
-  const files = state?.views?.late?.files || [];
-  ul.innerHTML = '';
-  if (!files.length) {
-    ul.innerHTML = '<li class="cred-empty">尚未添加</li>';
-    return;
-  }
-  files.forEach((f, i) => {
-    const li = document.createElement('li');
-    li.className = 'late-item';
-    li.innerHTML = `<img src="/uploads/${f}" alt="" /><span>第 ${i + 1} 张</span><button class="link">删除</button>`;
-    li.querySelector('button').onclick = async () => {
-      const r = await post('/api/views/late/remove', { file: f });
-      if (!r.ok) $('lateMsg').textContent = r.error || '删除失败';
-    };
-    ul.appendChild(li);
-  });
-}
-
-$('btnManualCode').onclick = async () => {
-  const code = $('manualCode').value.trim();
-  if (!code) return ($('manualMsg').textContent = '请输入编码');
-  const r = await post('/api/zyh/manual-code', { code });
-  $('manualMsg').textContent = r.ok ? `已应用：${r.code}` : r.error || '应用失败';
-};
 
 /* ---------- 日志 ---------- */
 
@@ -524,8 +413,8 @@ $('logNext').onclick = () => {
   }
 };
 
+document.querySelectorAll('.bind-card').forEach(initBinder);
 connect();
-loadCreds();
 loadLogs();
 setInterval(loadLogs, 6000);
 setInterval(renderAuth, 1000);

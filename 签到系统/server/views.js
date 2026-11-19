@@ -5,18 +5,35 @@ import { DATA, ROOT } from './paths.js';
 /**
  * 大屏内容（流程说明 / 座位表 / 补签单）。
  *
- * 存在 data/views.json，图片放在 data/uploads/。
- * 流程说明是纯文本，确认后前端切阅读器样式（字号/字体/颜色存浏览器本地）。
+ * data/views.json 结构：
+ *   {
+ *     view, flow:{text, style, updatedAt},
+ *     seat:{file, transform, updatedAt},
+ *     late:{items:[{file, transform}], updatedAt}
+ *   }
+ * 图片放 data/uploads/，transform 记录缩放与位移，供大屏悬浮工具调。
  */
 
 const FILE = path.join(DATA, 'views.json');
 const UPLOAD = path.join(DATA, 'uploads');
 
+const DEFAULT_STYLE = {
+  size: 30,
+  family: '"Microsoft YaHei", system-ui, sans-serif',
+  color: '#0f172a',
+  bg: '#fbfcfe',
+  lineHeight: 1.75,
+  align: 'left',
+  bold: false,
+};
+
+const IDENTITY = { scale: 1, dx: 0, dy: 0, sx: 1, sy: 1 };
+
 const EMPTY = {
   view: 'dekt',
-  flow: { text: '', updatedAt: 0 },
-  seat: { file: '', updatedAt: 0 },
-  late: { files: [], updatedAt: 0 },
+  flow: { text: '', style: { ...DEFAULT_STYLE }, updatedAt: 0 },
+  seat: { file: '', transform: { ...IDENTITY }, updatedAt: 0 },
+  late: { items: [], updatedAt: 0 },
 };
 
 let cache = null;
@@ -30,30 +47,44 @@ function save() {
   }
 }
 
+function normTransform(t) {
+  const n = Number;
+  return {
+    scale: Number.isFinite(n(t?.scale)) ? n(t.scale) : 1,
+    dx: Number.isFinite(n(t?.dx)) ? n(t.dx) : 0,
+    dy: Number.isFinite(n(t?.dy)) ? n(t.dy) : 0,
+    sx: Number.isFinite(n(t?.sx)) ? n(t.sx) : 1,
+    sy: Number.isFinite(n(t?.sy)) ? n(t.sy) : 1,
+  };
+}
+
 export function loadViews() {
   if (cache) return cache;
+  let raw = {};
   try {
-    const raw = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-    cache = {
-      view: raw.view || 'dekt',
-      flow: { ...EMPTY.flow, ...(raw.flow || {}) },
-      seat: { ...EMPTY.seat, ...(raw.seat || {}) },
-      late: { ...EMPTY.late, ...(raw.late || {}) },
-    };
+    raw = JSON.parse(fs.readFileSync(FILE, 'utf8'));
   } catch {
-    cache = JSON.parse(JSON.stringify(EMPTY));
+    raw = {};
   }
+  // 兼容旧结构：late.files 是字符串数组
+  const legacyLate = Array.isArray(raw.late?.files) ? raw.late.files : [];
+  const items = Array.isArray(raw.late?.items)
+    ? raw.late.items
+    : legacyLate.map((f) => ({ file: f, transform: { ...IDENTITY } }));
+
+  cache = {
+    view: raw.view || 'dekt',
+    flow: {
+      text: String(raw.flow?.text || ''),
+      style: { ...DEFAULT_STYLE, ...(raw.flow?.style || {}) },
+      updatedAt: raw.flow?.updatedAt || 0,
+    },
+    seat: { file: raw.seat?.file || '', transform: normTransform(raw.seat?.transform), updatedAt: raw.seat?.updatedAt || 0 },
+    late: { items: items.map((x) => ({ file: x.file, transform: normTransform(x.transform) })), updatedAt: raw.late?.updatedAt || 0 },
+  };
   return cache;
 }
 
-export function setFlow(text) {
-  const v = loadViews();
-  v.flow = { text: String(text ?? ''), updatedAt: Date.now() };
-  save();
-  return v.flow;
-}
-
-/** 记住上次停留的视图，重开浏览器仍停在同一页 */
 export function setLastView(view) {
   const v = loadViews();
   const allowed = ['flow', 'seat', 'dekt', 'zyh', 'late'];
@@ -62,48 +93,75 @@ export function setLastView(view) {
   return v.view;
 }
 
-export function setSeat(file) {
+export function setFlow(text, style) {
   const v = loadViews();
-  v.seat = { file: String(file || ''), updatedAt: Date.now() };
+  v.flow.text = String(text ?? '');
+  if (style && typeof style === 'object') {
+    const s = { ...v.flow.style };
+    for (const k of ['size', 'family', 'color', 'bg', 'lineHeight', 'align']) {
+      if (style[k] !== undefined) s[k] = style[k];
+    }
+    if (style.bold !== undefined) s.bold = !!style.bold;
+    v.flow.style = s;
+  }
+  v.flow.updatedAt = Date.now();
+  save();
+  return v.flow;
+}
+
+export function setTransform(kind, file, transform) {
+  const v = loadViews();
+  if (kind === 'seat') {
+    v.seat.transform = normTransform(transform);
+    v.seat.updatedAt = Date.now();
+  } else if (kind === 'late') {
+    const hit = v.late.items.find((x) => x.file === file);
+    if (hit) hit.transform = normTransform(transform);
+    v.late.updatedAt = Date.now();
+  }
+  save();
+  return v;
+}
+
+const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'image/bmp': 'bmp' };
+
+/** 直接把二进制写盘，不再走 base64 */
+export function saveImageBuffer(kind, buffer, mime, name) {
+  fs.mkdirSync(UPLOAD, { recursive: true });
+  const ext = EXT[mime] || (name && path.extname(name).slice(1)) || 'png';
+  const file = `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  fs.writeFileSync(path.join(UPLOAD, file), buffer);
+
+  const v = loadViews();
+  if (kind === 'seat') {
+    v.seat = { file, transform: { ...IDENTITY }, updatedAt: Date.now() };
+  } else {
+    if (v.late.items.length >= 5) throw new Error('补签单最多 5 张，请先删除一张');
+    v.late.items = [...v.late.items, { file, transform: { ...IDENTITY } }];
+    v.late.updatedAt = Date.now();
+  }
+  save();
+  return { file, url: `/uploads/${file}`, name: name || '' };
+}
+
+export function setSeatFile(file) {
+  const v = loadViews();
+  v.seat = { file: String(file || ''), transform: { ...IDENTITY }, updatedAt: Date.now() };
   save();
   return v.seat;
 }
 
-/** 补签单：最多 5 张 */
-export function setLate(files) {
-  const v = loadViews();
-  v.late = { files: (files || []).slice(0, 5), updatedAt: Date.now() };
-  save();
-  return v.late;
-}
-
-const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
-
-/** 存 base64 图片，返回可访问的相对路径 */
-export function saveImage(kind, dataUrl, name) {
-  fs.mkdirSync(UPLOAD, { recursive: true });
-  const m = /^data:([^;]+);base64,(.+)$/s.exec(String(dataUrl || ''));
-  if (!m) throw new Error('图片格式无法识别');
-  const ext = EXT[m[1]] || 'png';
-  const base = `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
-  fs.writeFileSync(path.join(UPLOAD, base), Buffer.from(m[2], 'base64'));
-
-  const v = loadViews();
-  if (kind === 'seat') setSeat(base);
-  else if (kind === 'late') setLate([...(v.late.files || []), base]);
-  return { file: base, url: `/uploads/${base}`, name: name || '' };
-}
-
 export function removeLate(file) {
   const v = loadViews();
-  const files = (v.late.files || []).filter((f) => f !== file);
-  setLate(files);
+  v.late.items = v.late.items.filter((x) => x.file !== file);
+  v.late.updatedAt = Date.now();
+  save();
   try {
     fs.unlinkSync(path.join(UPLOAD, file));
   } catch {
-    /* 文件可能已被删 */
+    /* 已删除 */
   }
-  return files;
+  return v.late;
 }
 
 export function uploadPath(file) {
@@ -114,60 +172,117 @@ export function uploadPath(file) {
   return fs.existsSync(full) ? full : '';
 }
 
-/* ---------------- Excel → PNG ---------------- */
+/* ---------------- Excel → 图片（保留合并单元格与行高列宽） ---------------- */
 
-function trimGrid(rows) {
-  const cell = (v) => (v === null || v === undefined ? '' : String(v).trim());
-  const nonEmpty = (r) => r.some((v) => cell(v) !== '');
-  const grid = rows.map((r) => r.map(cell)).filter(nonEmpty);
-  if (!grid.length) return [];
+function esc(s) {
+  return String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+}
 
-  let minCol = Infinity;
-  let maxCol = -1;
-  for (const r of grid) {
-    r.forEach((v, i) => {
-      if (v !== '') {
-        minCol = Math.min(minCol, i);
-        maxCol = Math.max(maxCol, i);
-      }
-    });
-  }
-  if (maxCol < 0) return [];
-  return grid.map((r) => r.slice(minCol, maxCol + 1));
+function px(w) {
+  // Excel 列宽单位（字符数）→ 像素
+  return Math.round(Number(w) * 7 + 5);
 }
 
 /**
- * 表格转图片：用已经装好的 puppeteer 把 HTML 表格渲染成 PNG，
- * 不引入 canvas 之类需要本地编译的依赖。
+ * 用 SheetJS 读出单元格与合并区域，按 Excel 的原生观感（网格线、表头底色、
+ * 保留行列尺寸与合并）渲染 HTML，再用 Edge 截成 PNG。
  */
 export async function excelToPng(buffer, name) {
   const XLSX = await import('xlsx');
-  const wb = XLSX.read(buffer, { type: 'buffer' });
-  const sheet = wb.Sheets[wb.SheetNames[0]];
+  const wb = XLSX.read(buffer, { type: 'buffer', cellStyles: true });
+  const sheetName = wb.SheetNames[0];
+  const sheet = wb.Sheets[sheetName];
   if (!sheet) throw new Error('工作簿里没有工作表');
 
-  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, blankrows: false, defval: '' });
-  const grid = trimGrid(rows);
-  if (!grid.length) throw new Error('这张表没有可提取的内容');
+  const ref = sheet['!ref'];
+  if (!ref) throw new Error('这张表是空的');
+  const range = XLSX.utils.decode_range(ref);
+
+  // 有效区域：收缩到真正有内容的行列
+  let minR = Infinity, maxR = -1, minC = Infinity, maxC = -1;
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const cell = sheet[XLSX.utils.encode_cell({ r, c })];
+      if (cell && cell.v !== '' && cell.v !== undefined && cell.v !== null) {
+        minR = Math.min(minR, r); maxR = Math.max(maxR, r);
+        minC = Math.min(minC, c); maxC = Math.max(maxC, c);
+      }
+    }
+  }
+  if (maxR < 0) throw new Error('这张表没有可提取的内容');
+
+  // 合并区域不能裁掉
+  const merges = (sheet['!merges'] || []).filter(
+    (m) => m.e.r >= minR && m.s.r <= maxR && m.e.c >= minC && m.s.c <= maxC
+  );
+  for (const m of merges) {
+    minR = Math.min(minR, m.s.r); maxR = Math.max(maxR, m.e.r);
+    minC = Math.min(minC, m.s.c); maxC = Math.max(maxC, m.e.c);
+  }
+
+  const skip = new Set();
+  const spans = new Map();
+  for (const m of merges) {
+    spans.set(`${m.s.r},${m.s.c}`, { rs: m.e.r - m.s.r + 1, cs: m.e.c - m.s.c + 1 });
+    for (let r = m.s.r; r <= m.e.r; r++) {
+      for (let c = m.s.c; c <= m.e.c; c++) {
+        if (r !== m.s.r || c !== m.s.c) skip.add(`${r},${c}`);
+      }
+    }
+  }
+
+  const cols = sheet['!cols'] || [];
+  const rowsMeta = sheet['!rows'] || [];
+  const colWidth = (c) => px(cols[c]?.wch || cols[c]?.wpx / 7 || 10);
+  const rowHeight = (r) => Math.round(rowsMeta[r]?.hpx || 26);
+
+  const rowsOut = [];
+  for (let r = minR; r <= maxR; r++) {
+    const tds = [];
+    for (let c = minC; c <= maxC; c++) {
+      const key = `${r},${c}`;
+      if (skip.has(key)) continue;
+      const cell = sheet[XLSX.utils.encode_cell({ r, c })];
+      const span = spans.get(key);
+      const v = cell?.v ?? '';
+      const isHeader = r === minR;
+      const attrs = [
+        span && span.rs > 1 ? `rowspan="${span.rs}"` : '',
+        span && span.cs > 1 ? `colspan="${span.cs}"` : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      const style = [
+        isHeader ? 'background:#f3f6fb;font-weight:700;' : '',
+        cell?.s?.font?.bold ? 'font-weight:700;' : '',
+        cell?.s?.alignment?.horizontal === 'center' ? 'text-align:center;' : '',
+      ].join('');
+      tds.push(`<td ${attrs} style="${style}">${esc(v)}</td>`);
+    }
+    rowsOut.push({ h: rowHeight(r), html: `<tr style="height:${rowHeight(r)}px">${tds.join('')}</tr>` });
+  }
+
+  const widths = [];
+  for (let c = minC; c <= maxC; c++) widths.push(`${colWidth(c)}px`);
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-    body{margin:0;padding:28px;background:#fff;font-family:"Microsoft YaHei",system-ui,sans-serif;color:#111}
-    h1{font-size:20px;margin:0 0 14px;font-weight:700}
-    table{border-collapse:collapse;font-size:15px}
-    td{border:1px solid #cbd5e1;padding:7px 12px;white-space:nowrap;min-width:60px}
-    tr:first-child td{background:#f1f5f9;font-weight:700}
+    *{box-sizing:border-box}
+    body{margin:0;padding:24px;background:#fff;font-family:"Microsoft YaHei",system-ui,sans-serif;color:#111}
+    h1{font-size:18px;margin:0 0 12px;font-weight:700;color:#334155}
+    table{border-collapse:collapse;table-layout:fixed;width:${widths.reduce((a, b) => a + parseInt(b), 0)}px;font-size:14px}
+    td{border:1px solid #d0d7e2;padding:0 8px;height:26px;white-space:nowrap;overflow:hidden;
+       text-overflow:ellipsis;vertical-align:middle}
   </style></head><body>
-    <h1></h1>
-    <table><tbody>${grid
-      .map((r) => `<tr>${r.map((c) => `<td>${c.replace(/[&<>]/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[x]))}</td>`).join('')}</tr>`)
-      .join('')}</tbody></table>
+    <h1>${esc(String(name || '').replace(/\.[^.]+$/, ''))}</h1>
+    <table><colgroup>${widths.map((w) => `<col style="width:${w}">`).join('')}</colgroup>
+    <tbody>${rowsOut.map((x) => x.html).join('')}</tbody></table>
   </body></html>`;
 
   const puppeteer = (await import('puppeteer-core')).default;
-  const { PROFILE } = await import('./paths.js');
-  const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe'].find(
-    (p) => fs.existsSync(p)
-  );
+  const edge = [
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
+  ].find((p) => fs.existsSync(p));
   if (!edge) throw new Error('未找到 Edge，无法渲染表格图片');
 
   const browser = await puppeteer.launch({
@@ -179,24 +294,26 @@ export async function excelToPng(buffer, name) {
     const page = await browser.newPage();
     await page.setViewport({ width: 1600, height: 900, deviceScaleFactor: 2 });
     await page.setContent(html, { waitUntil: 'load' });
-    await page.evaluate((t) => {
-      document.querySelector('h1').textContent = t;
-    }, String(name || '').replace(/\.[^.]+$/, ''));
     const box = await page.evaluate(() => {
-      const el = document.querySelector('table');
-      const r = el.getBoundingClientRect();
-      return { w: Math.ceil(r.width + 56), h: Math.ceil(r.height + 110) };
+      const t = document.querySelector('table');
+      const r = t.getBoundingClientRect();
+      return { w: Math.ceil(r.width + 56), h: Math.ceil(r.height + 90) };
     });
     await page.setViewport({ width: Math.max(320, box.w), height: Math.max(200, box.h), deviceScaleFactor: 2 });
     const shot = await page.screenshot({ fullPage: true, type: 'png' });
-    const out = path.join(DATA, 'calibration');
-    fs.mkdirSync(out, { recursive: true });
+    fs.mkdirSync(UPLOAD, { recursive: true });
     const file = `seat-${Date.now()}.png`;
-    fs.writeFileSync(path.join(out, '..', 'uploads', file), shot);
+    fs.writeFileSync(path.join(UPLOAD, file), shot);
     return file;
   } finally {
     await browser.close().catch(() => {});
   }
+}
+
+function chunk(arr, n) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n));
+  return out;
 }
 
 export const UPLOAD_DIR = UPLOAD;

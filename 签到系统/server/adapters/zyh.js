@@ -443,6 +443,48 @@ export function createZyhAdapter(stage, ctx) {
       };
     },
 
+    /** 诊断：读任意站内 GET 页面，找时间/地点字段（只读） */
+    async diagGet(pathname) {
+      const p = await page();
+      const url = abs(p.mainFrame(), pathname);
+      const r = await p.evaluate(async (u) => {
+        const res = await fetch(u, { credentials: 'include' });
+        const t = await res.text();
+        return { status: res.status, text: t };
+      }, url);
+      const grab = (re) => {
+        const out = [];
+        const g = new RegExp(re, 'gi');
+        let m;
+        while ((m = g.exec(r.text)) && out.length < 4) {
+          out.push(r.text.slice(Math.max(0, m.index - 30), m.index + 90).replace(/\s+/g, ' '));
+        }
+        return out;
+      };
+      return {
+        status: r.status,
+        len: r.text.length,
+        time: grab('活动时间|开始时间|activity_start|startTime|start_time'),
+        venue: grab('活动地点|活动地址|地点|address|place|venue'),
+      };
+    },
+
+    /** 诊断：把站内页面原文落盘，便于本地检索字段 */
+    async diagDumpPage(pathname) {
+      const p = await page();
+      const url = abs(p.mainFrame(), pathname);
+      const html = await p.evaluate(async (u) => {
+        const res = await fetch(u, { credentials: 'include' });
+        return res.text();
+      }, url);
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const file = path.join(process.cwd(), 'data', 'diag', 'zyh-page.html');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, html, 'utf8');
+      return { file, len: html.length };
+    },
+
     async refreshCode() {
       cachedCode = null;
       const c = await this.readCode();
@@ -488,21 +530,33 @@ export function createZyhAdapter(stage, ctx) {
       };
     },
 
-    /** 活动时间/地点：从签到页文本里读，读不到就留空，不用静态值顶替 */
+    /**
+     * 活动时间/地点：志愿汇的活动设置（编辑页）里有，
+     * 但值在页面内的 JSON 里，不在可见文本中——所以必须读源码而不是 innerText。
+     */
     async readMeta() {
-      const p = await page();
-      const texts = [];
-      for (const fr of p.frames()) {
-        const t = await fr.evaluate(() => document.body?.innerText || '').catch(() => '');
-        if (t) texts.push(t);
+      if (!activityId) return { time: '', venue: '', source: '' };
+      try {
+        const p = await page();
+        const url = abs(p.mainFrame(), `/activity/manage_cp/edit.do?id=${activityId}`);
+        const html = await p.evaluate(async (u) => {
+          const res = await fetch(u, { credentials: 'include' });
+          return res.text();
+        }, url);
+
+        const pick = (k) => (html.match(new RegExp('"' + k + '"\\s*:\\s*"([^"]*)"')) || [])[1] || '';
+        const start = pick('actstarttime');
+        const end = pick('actendtime');
+        const placeName = pick('placeName');
+        const addr = pick('actaddress');
+
+        const time = start === end || !end ? start : `${start} ~ ${end}`;
+        const venue = [placeName, addr].filter(Boolean).join(' · ');
+        if (time || venue) return { time, venue, source: '志愿汇活动设置' };
+      } catch {
+        /* 读不到就留空 */
       }
-      const all = texts.join('\n');
-      const pick = (re) => (all.match(re) || [])[1]?.trim() || '';
-      const time =
-        pick(/活动时间[：:]\s*([0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}[^\n]*)/) ||
-        pick(/([0-9]{4}-[0-9]{2}-[0-9]{2}\s+[0-9]{2}:[0-9]{2}\s*[-~至]\s*[0-9]{2}:[0-9]{2})/);
-      const venue = pick(/活动地点[：:]\s*([^\n]{2,40})/) || pick(/地\s*点[：:]\s*([^\n]{2,40})/);
-      return { time, venue, source: '志愿汇活动页' };
+      return { time: '', venue: '', source: '' };
     },
   };
 }

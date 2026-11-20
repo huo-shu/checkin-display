@@ -9,6 +9,7 @@ import { logRequest, recentRequests, requestStats, requestPage } from './audit.j
 import { probe } from './probe.js';
 import { login, logout, operatorName, requireOperator, remainingMs, touch } from './auth.js';
 import { loadCred, listCreds, upsertCred, deleteCred, setActiveCred } from './credentials.js';
+import { loadRoll, importRoll, setStatus, resetRoll, exportRoll, exportPath } from './roll.js';
 import { loadViews, setFlow, setTransform, setSeatFile, saveImageBuffer, setLastView, removeLate, uploadPath, excelToPng } from './views.js';
 
 ensureDirs();
@@ -42,7 +43,8 @@ const engine = new Engine({
 
 const savedViews = loadViews();
 engine.state.views = savedViews;
-engine.state.view = savedViews.view || 'dekt';
+engine.state.view = 'flow'; // 打开默认流程说明
+engine.state.roll = loadRoll();
 
 const clients = new Set();
 let lastSnapshot = null;
@@ -62,6 +64,10 @@ function broadcast(snap) {
 // 控制类接口都要先过操作人校验；只读的状态/流不拦，否则大屏会白屏
 const PROTECTED = new Set([
   '/api/stage',
+  '/api/roll/import',
+  '/api/roll/status',
+  '/api/roll/export',
+  '/api/roll/reset',
   '/api/views/flow',
   '/api/views/upload',
   '/api/views/transform',
@@ -319,6 +325,30 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // ---- 诊断：页面原文落盘 ----
+    if (p === '/api/diag/zyh-dump-page' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const adapter = engine.adapterForId('zyh');
+        if (typeof adapter.diagDumpPage !== 'function') return sendJson(res, { ok: false, error: '不支持' }, 200);
+        return sendJson(res, { ok: true, ...(await adapter.diagDumpPage(body.path)) });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    // ---- 诊断：志愿汇页面字段探测 ----
+    if (p === '/api/diag/zyh-get' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const adapter = engine.adapterForId('zyh');
+        if (typeof adapter.diagGet !== 'function') return sendJson(res, { ok: false, error: '不支持' }, 200);
+        return sendJson(res, { ok: true, ...(await adapter.diagGet(body.path)) });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
     // ---- 诊断：志愿汇活动列表结构 ----
     if (p === '/api/diag/zyh-activities' && req.method === 'POST') {
       try {
@@ -366,6 +396,64 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         return sendJson(res, { ok: false, code: e.code || '', error: e.message }, 200);
       }
+    }
+
+    // ---- 点名签到 ----
+    if (p === '/api/roll' && req.method === 'GET') {
+      return sendJson(res, { ok: true, roll: loadRoll() });
+    }
+
+    if (p === '/api/roll/import' && req.method === 'POST') {
+      const name = decodeURIComponent(url.searchParams.get('name') || '');
+      try {
+        const buf = await readRaw(req);
+        const roll = await importRoll(buf, name);
+        engine.setRoll(roll);
+        return sendJson(res, { ok: true, roll });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p === '/api/roll/status' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const roll = setStatus(body.id, body.status);
+        engine.setRoll(roll);
+        return sendJson(res, { ok: true, roll });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p === '/api/roll/reset' && req.method === 'POST') {
+      try {
+        const roll = resetRoll();
+        engine.setRoll(roll);
+        return sendJson(res, { ok: true, roll });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p === '/api/roll/export' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        return sendJson(res, { ok: true, ...(await exportRoll(body.name)) });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
+    if (p.startsWith('/exports/')) {
+      const file = exportPath(decodeURIComponent(p.slice('/exports/'.length)));
+      if (!file) return sendJson(res, { ok: false, error: 'not found' }, 404);
+      const buf = fs.readFileSync(file);
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(path.basename(file))}`,
+      });
+      return res.end(buf);
     }
 
     // ---- 大屏视图：流程说明 / 座位表 / 第二课堂 / 志愿汇 / 补签单 ----

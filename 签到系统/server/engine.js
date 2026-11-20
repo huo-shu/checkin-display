@@ -80,13 +80,16 @@ export class Engine {
       },
       notice: config.display?.notice || '',
       /** 大屏内容视图：flow / seat / dekt / zyh / late */
-      view: 'dekt',
+      /** 打开即流程说明 */
+      view: 'flow',
       views: { flow: { text: '', updatedAt: 0 }, seat: { file: '', updatedAt: 0 }, late: { files: [], updatedAt: 0 } },
       /** 两个平台的登录状态各自独立 */
       logins: {
         zyh: { ok: false, at: 0, error: '' },
         dekt: { ok: false, at: 0, error: '' },
       },
+      /** 点名签到名单 */
+      roll: { rows: [], source: '', updatedAt: 0 },
       /** 活动时间/地点：来自平台，不再用 config 里的静态值 */
       meta: { time: '', venue: '', source: '', updatedAt: 0 },
       serverTime: Date.now(),
@@ -107,7 +110,7 @@ export class Engine {
 
   /** 切换大屏内容视图；切到平台视图时同步切换轮询阶段 */
   async setView(view, views) {
-    const allowed = ['flow', 'seat', 'dekt', 'zyh', 'late'];
+    const allowed = ['flow', 'seat', 'dekt', 'zyh', 'late', 'roll'];
     if (!allowed.includes(view)) throw new Error('未知视图');
     this.state.view = view;
     if (views) this.state.views = views;
@@ -123,6 +126,12 @@ export class Engine {
   setViews(views) {
     this.state.views = views;
     this.emit();
+  }
+
+  setRoll(roll) {
+    this.state.roll = roll;
+    this.emit();
+    return roll;
   }
 
   /** 记录平台登录状态（两个平台互不影响） */

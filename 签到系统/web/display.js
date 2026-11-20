@@ -9,6 +9,7 @@ const VIEWS = [
   ['dekt', '第二课堂'],
   ['zyh', '志愿汇'],
   ['late', '补签单'],
+  ['roll', '点名签到'],
 ];
 
 let state = null;
@@ -103,6 +104,7 @@ function renderPanes() {
   $('pane-flow').hidden = v !== 'flow';
   $('pane-seat').hidden = v !== 'seat';
   $('pane-late').hidden = v !== 'late';
+  $('pane-roll').hidden = v !== 'roll';
   $('pane-platform').hidden = v !== 'dekt' && v !== 'zyh';
 
   for (const g of document.querySelectorAll('.tool-group')) {
@@ -238,6 +240,77 @@ function currentTransform(kind) {
   const items = state.views?.late?.items || [];
   return { ...(items[lateIndex]?.transform || {}) };
 }
+
+/* ---------------- 点名签到 ---------------- */
+
+const ROLL_NEXT = { '': 'in', in: 'leave', leave: 'absent', absent: '' };
+const ROLL_LABEL = { in: '签到', leave: '请假', absent: '缺勤', '': '未处理' };
+
+function renderRoll() {
+  const rows = state.roll?.rows || [];
+  const grid = $('rollGrid');
+  const sig = rows.map((r) => r.id + ':' + (r.status || '')).join('|');
+
+  const stat = { in: 0, leave: 0, absent: 0, '': 0 };
+  for (const r of rows) stat[r.status || ''] += 1;
+  $('rollSummary').textContent = rows.length
+    ? `共 ${rows.length} 人 · 签到 ${stat.in} · 请假 ${stat.leave} · 缺勤 ${stat.absent} · 未处理 ${stat['']}`
+    : '尚未导入名单（右上角「导入名单」）';
+
+  if (grid.dataset.sig === sig) return;
+  grid.dataset.sig = sig;
+  grid.innerHTML = '';
+  for (const r of rows) {
+    const el = document.createElement('div');
+    el.className = 'roll-card ' + (r.status || '');
+    el.innerHTML = '<div class="rn"></div><div class="rno"></div><div class="rs"></div>';
+    el.querySelector('.rn').textContent = r.name;
+    el.querySelector('.rno').textContent = r.no || '';
+    el.querySelector('.rs').textContent = ROLL_LABEL[r.status || ''];
+    el.onclick = () => {
+      if (!state.operator) return needLogin();
+      api('/api/roll/status', { id: r.id, status: ROLL_NEXT[r.status || ''] });
+    };
+    grid.appendChild(el);
+  }
+}
+
+$('rollFile').onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  if (!state.operator) return needLogin();
+  try {
+    const res = await fetch('/api/roll/import?name=' + encodeURIComponent(f.name), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: f,
+    });
+    const r = await res.json();
+    notify(r.ok ? `已导入 ${r.roll.rows.length} 人` : r.error || '导入失败');
+  } catch {
+    notify('导入失败');
+  }
+  e.target.value = '';
+};
+
+$('tbRollExport').onclick = async () => {
+  if (!state.operator) return needLogin();
+  if (!state.roll?.rows?.length) return notify('还没有名单');
+  const name = prompt('导出文件名（不含扩展名）', '点名签到-' + new Date().toLocaleDateString('zh-CN').replace(/\//g, '-'));
+  if (!name) return;
+  const r = await api('/api/roll/export', { name });
+  if (r.ok) {
+    notify(`已导出：${r.file}（签到 ${r.stat.in} / 请假 ${r.stat.leave} / 缺勤 ${r.stat.absent}）`);
+    window.open(r.url, '_blank');
+  } else notify(r.error || '导出失败');
+};
+
+$('tbRollReset').onclick = async () => {
+  if (!state.operator) return needLogin();
+  if (!state.roll?.rows?.length) return;
+  if (!confirm('清除所有标记？名单会保留。')) return;
+  await api('/api/roll/reset');
+};
 
 /* ---------------- 平台视图 ---------------- */
 
@@ -478,6 +551,7 @@ function render() {
   if (state.view === 'flow') renderFlow();
   if (state.view === 'seat') renderSeat();
   if (state.view === 'late') renderLate();
+  if (state.view === 'roll') renderRoll();
 
   if (state.view === 'dekt' || state.view === 'zyh') {
     $('actName').textContent = state.stageInfo?.activityName || '（未绑定活动）';

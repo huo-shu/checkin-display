@@ -40,6 +40,12 @@
       <button class="tb" id="tbSeatReset">重置</button>
     </div>
 
+    <div class="tool-group" data-for="roll">
+      <label class="tb file-btn">导入名单<input type="file" id="rollFile" accept=".xlsx,.xls" hidden /></label>
+      <button class="tb" id="tbRollExport">导出</button>
+      <button class="tb" id="tbRollReset">重置</button>
+    </div>
+
     <div class="tool-group" data-for="late">
       <button class="tb" id="latePrev">‹</button>
       <span class="tb-label" id="lateCounter">0 / 0</span>
@@ -74,6 +80,20 @@
   <section class="pane pane-image" id="pane-late" hidden>
     <div class="stage-box"><img id="lateImg" alt="补签单" /></div>
     <div class="pane-empty" id="lateEmpty">尚未导入补签单（右下角「工具」→ 添加图片）</div>
+  </section>
+
+  <!-- 点名签到 -->
+  <section class="pane pane-roll" id="pane-roll" hidden>
+    <div class="roll-head">
+      <span id="rollSummary">尚未导入名单</span>
+      <span class="roll-legend">
+        <i class="lg in"></i>签到
+        <i class="lg leave"></i>请假
+        <i class="lg absent"></i>缺勤
+        <i class="lg none"></i>未处理
+      </span>
+    </div>
+    <div class="roll-grid" id="rollGrid"></div>
   </section>
 
   <!-- 平台签到 -->

@@ -32,7 +32,7 @@ const DEFAULT_STYLE = {
 const IDENTITY = { scale: 1, dx: 0, dy: 0, sx: 1, sy: 1 };
 
 const EMPTY = {
-  view: 'dekt',
+  view: 'flow',
   flow: { text: '', style: { ...DEFAULT_STYLE }, updatedAt: 0 },
   seat: { file: '', transform: { ...IDENTITY }, updatedAt: 0 },
   late: { items: [], updatedAt: 0 },
@@ -89,8 +89,8 @@ export function loadViews() {
 
 export function setLastView(view) {
   const v = loadViews();
-  const allowed = ['flow', 'seat', 'dekt', 'zyh', 'late'];
-  v.view = allowed.includes(view) ? view : 'dekt';
+  const allowed = ['flow', 'seat', 'dekt', 'zyh', 'late', 'roll'];
+  v.view = allowed.includes(view) ? view : 'flow';
   save();
   return v.view;
 }

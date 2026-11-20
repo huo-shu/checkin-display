@@ -477,20 +477,41 @@ export function createDektAdapter(stage, ctx) {
       return file;
     },
 
-    /** 活动时间/地点（来自平台；读不到就留空，不用静态配置顶替） */
+    /** 活动时间/地点：活动列表里就有 activity_start/end 与 activity_addr，直接用 */
     async readMeta() {
-      if (lastMeta) return lastMeta;
+      if (lastMeta && Date.now() - (lastMeta.__at || 0) < 5 * 60 * 1000) return lastMeta;
       try {
         const p = await page();
-        const text = await p.evaluate(() => document.body?.innerText || '').catch(() => '');
-        const pick = (re) => (text.match(re) || [])[1]?.trim() || '';
-        const time = pick(/([0-9]{4}-[0-9]{2}-[0-9]{2}\s+[0-9]{2}:[0-9]{2}\s*[-~至]\s*[0-9]{2}:[0-9]{2})/);
-        const venue = pick(/活动地点[：:]\s*([^\n]{2,40})/) || pick(/地\s*点[：:]\s*([^\n]{2,40})/);
-        if (time || venue) lastMeta = { time, venue, source: '第二课堂活动页' };
-        return lastMeta || { time: '', venue: '', source: '' };
+        const { rows } = await rawActivities(p, Number(cfg.pageSize) || 60);
+        const id = resolvedId || cfg.activityId;
+        const row =
+          rows.find((r) => String(r.id || r.activity_id || '') === String(id)) ||
+          rows.find((r) => String(r.activity_name || '').trim() === String(cfg.activityName || '').trim());
+
+        if (row) {
+          lastMeta = {
+            time: [row.activity_start, row.activity_end].filter(Boolean).join(' ~ '),
+            venue: String(row.activity_addr || row.address || ''),
+            source: '第二课堂活动列表',
+            __at: Date.now(),
+          };
+          return lastMeta;
+        }
       } catch {
-        return { time: '', venue: '', source: '' };
+        /* 读不到就退回缓存/普通页面文本 */
       }
+      return lastMeta || { time: '', venue: '', source: '' };
+    },
+
+    /** 诊断：当前标签页状态 */
+    async debugPage() {
+      const p = await page();
+      const info = await p.evaluate(() => ({
+        url: location.href,
+        title: document.title,
+        text: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 300),
+      })).catch(() => ({ url: p.url(), title: '', text: '' }));
+      return info;
     },
 
     async listActivities() {

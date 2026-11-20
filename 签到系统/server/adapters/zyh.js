@@ -167,7 +167,7 @@ export function createZyhAdapter(stage, ctx) {
 
     /**
      * 自动登录志愿汇。
-     * 账密只在服务端读取（.local/志愿汇账号密码.txt），不下发到前端。
+     * 账密只在服务端读取（data/credentials.json），不下发到前端。
      *
      * 踩过的坑：点「登录」后平台会 alert() 报错，而 puppeteer 默认不处理对话框，
      * 页面 JS 线程被阻塞，evaluate 一直挂到协议超时（180s），接口表现为“无响应”。
@@ -175,7 +175,7 @@ export function createZyhAdapter(stage, ctx) {
      */
     async autoLogin() {
       const cred = loadCred('zyh');
-      if (!cred) return { ok: false, message: '未找到志愿汇账号密码文件（.local/志愿汇账号密码.txt）' };
+      if (!cred) return { ok: false, message: '未配置志愿汇账号：请到控制台「平台账号」添加，或用「导入账号」迁移' };
 
       const p = await page();
       await clearDialogs(p);

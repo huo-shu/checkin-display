@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DATA, ROOT } from './paths.js';
+import { DATA } from './paths.js';
 
 /**
  * 平台账号密码（可多条）。
@@ -8,53 +8,18 @@ import { DATA, ROOT } from './paths.js';
  * 为什么放在服务端：管理后台的账密不应该出现在大屏操作人面前。
  * 存储：data/credentials.json，结构
  *   { "zyh": [{ id, name, user, pass, active }], "dekt": [...] }
- * 首次运行会从工作区既有的 .local/*.txt（第一行账号、第二行密码）种入一条。
+ *
+ * 软件不预置、也不从外部文件导入任何账号：新机器首次启动是空列表，
+ * 由操作人在控制台手工添加，或用「导入账号」显式迁移。
+ * 这样发布包里不可能夹带管理员账号。
  *
  * name 是给人看的标签（谁在用这个号），user/pass 才是登录凭据。
  */
 
 const FILE = path.join(DATA, 'credentials.json');
-const LEGACY = {
-  zyh: '志愿汇账号密码.txt',
-  dekt: '第二课堂账号密码.txt',
-};
 
 function newId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-}
-
-function legacyDirs() {
-  return [path.join(ROOT, '.local'), path.join(ROOT, '..', '.local'), path.join(ROOT, '..', '..', '.local')];
-}
-
-function seedFromLegacy() {
-  const out = { zyh: [], dekt: [] };
-  for (const kind of Object.keys(LEGACY)) {
-    for (const dir of legacyDirs()) {
-      const f = path.join(dir, LEGACY[kind]);
-      try {
-        if (!fs.existsSync(f)) continue;
-        const lines = fs
-          .readFileSync(f, 'utf8')
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        if (lines.length >= 2) {
-          out[kind].push({
-            id: newId(),
-            name: kind === 'zyh' ? '志愿汇管理员' : '第二课堂管理员',
-            user: lines[0],
-            pass: lines[1],
-            active: true,
-          });
-          break;
-        }
-      } catch {
-        /* 换下一个目录 */
-      }
-    }
-  }
-  return out;
 }
 
 let cache = null;
@@ -77,9 +42,9 @@ function load() {
       return cache;
     }
   } catch {
-    /* 损坏则重新种入 */
+    /* 损坏则按空表重建，不从任何外部文件补数据 */
   }
-  cache = seedFromLegacy();
+  cache = { zyh: [], dekt: [] };
   save();
   return cache;
 }

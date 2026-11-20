@@ -28,6 +28,8 @@ const version = pkg.version || '0.0.0';
 const BASE = ['server', 'web', 'config.json', 'package.json', 'package-lock.json', 'README.md', 'start.bat'];
 const FULL_ONLY = ['node_modules', 'runtime/node'];
 
+const TEXT_EXT = new Set(['.js', '.mjs', '.cjs', '.json', '.md', '.html', '.css', '.bat', '.cmd', '.txt', '.yml', '.yaml']);
+
 // Git Bash 里的 GNU tar 不支持 zip；这里固定用 Windows 自带的 bsdtar
 const TAR = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
 
@@ -38,9 +40,26 @@ function mb(n) {
 /**
  * 发布包里不带上开发机绑定的活动：换一台电脑应显示「未绑定」，
  * 由现场登录后重新选择，避免拿到上一场的活动 ID 去读数据。
+ * 同时递归删掉任何像凭据的键，防止以后加字段时把账号带出去。
  */
+const SECRET_KEY = /^(user|username|pass|password|pwd|account|credential|token|cookie)$/i;
+
+function scrub(value) {
+  if (Array.isArray(value)) return value.map(scrub);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (SECRET_KEY.test(k)) continue;
+      out[k] = scrub(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 function writeSanitizedConfig() {
-  const cfg = JSON.parse(fs.readFileSync(path.join(APP, 'config.json'), 'utf8'));
+  const raw = JSON.parse(fs.readFileSync(path.join(APP, 'config.json'), 'utf8'));
+  const cfg = scrub(raw);
   if (cfg.activity) {
     cfg.activity.name = '';
     cfg.activity.date = '';
@@ -54,6 +73,65 @@ function writeSanitizedConfig() {
   }
   fs.mkdirSync(TMP, { recursive: true });
   fs.writeFileSync(path.join(TMP, 'config.json'), JSON.stringify(cfg, null, 2) + '\n', 'utf8');
+}
+
+/* ---------------- 打包前的账号泄漏检查 ---------------- */
+
+function walkFiles(target) {
+  const out = [];
+  const st = fs.statSync(target);
+  if (!st.isDirectory()) return [target];
+  for (const e of fs.readdirSync(target, { withFileTypes: true })) {
+    const p = path.join(target, e.name);
+    if (e.isDirectory()) out.push(...walkFiles(p));
+    else if (e.isFile()) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * 收集开发机上真实存在的平台账号（data/credentials.json），
+ * 再逐个扫描即将打包的文本文件。命中任意账号/密码即中止打包。
+ * 另外拦掉 data/、.local、credentials.json 这类路径和手机号形态的字符串。
+ */
+function assertNoAccounts(items, checkPhone = true) {
+  const secrets = new Set();
+  const credFile = path.join(APP, 'data', 'credentials.json');
+  try {
+    const db = JSON.parse(fs.readFileSync(credFile, 'utf8'));
+    for (const kind of ['zyh', 'dekt']) {
+      for (const c of db[kind] || []) {
+        for (const v of [c.user, c.pass]) {
+          const s = String(v || '').trim();
+          if (s.length >= 4) secrets.add(s);
+        }
+      }
+    }
+  } catch {
+    /* 没有开发机账号时只做形态检查 */
+  }
+
+  const badPath = [];
+  const hits = [];
+  for (const rel of items) {
+    if (/(^|[\\/])(data|\.local)([\\/]|$)/.test(rel) || /(^|[\\/])credentials\.json$/i.test(rel)) {
+      badPath.push(rel);
+    }
+    for (const file of walkFiles(path.join(APP, rel))) {
+      if (!TEXT_EXT.has(path.extname(file).toLowerCase())) continue;
+      const text = fs.readFileSync(file, 'utf8');
+      const where = path.relative(APP, file);
+      for (const s of secrets) {
+        if (text.includes(s)) hits.push(`${where} 含账号或密码`);
+      }
+      if (checkPhone && /\b1[3-9]\d{9}\b/.test(text)) hits.push(`${where} 含手机号形态字符串`);
+    }
+  }
+
+  const all = [...new Set([...badPath.map((p) => `${p} 属于账号数据路径`), ...hits])];
+  if (all.length) {
+    throw new Error('打包内容疑似包含账号，已中止：\n  - ' + all.slice(0, 10).join('\n  - '));
+  }
 }
 
 function build(kind, items) {
@@ -88,6 +166,8 @@ function main() {
   if (!fs.existsSync(TAR)) throw new Error('系统缺少 tar.exe，无法打包（需要 Windows 10 1803 以上）');
 
   fs.mkdirSync(DIST, { recursive: true });
+  assertNoAccounts(BASE, true);
+  assertNoAccounts(FULL_ONLY, false);
   writeSanitizedConfig();
   console.log(`打包 v${version}`);
 

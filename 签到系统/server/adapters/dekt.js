@@ -327,7 +327,7 @@ export function createDektAdapter(stage, ctx) {
      */
     async fillLogin() {
       const cred = loadCred('dekt');
-      if (!cred) return { ok: false, message: '未找到第二课堂账号密码文件（.local/第二课堂账号密码.txt）' };
+      if (!cred) return { ok: false, message: '未配置第二课堂账号：请到控制台「平台账号」添加，或用「导入账号」迁移' };
 
       const p = await page();
       let hasForm = !!(await p.$('#username'));

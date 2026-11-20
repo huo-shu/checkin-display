@@ -13,7 +13,7 @@ const DEFAULT_POLLING = {
 const DEFAULT_STAGE = {
   id: 'stage',
   title: '签到',
-  adapter: 'mock',
+  adapter: 'zyh',
   mode: 'code', // code | qr
   hint: '',
   filterByStage: null,

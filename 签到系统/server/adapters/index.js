@@ -1,9 +1,7 @@
-import { createMockAdapter } from './mock.js';
 import { createZyhAdapter } from './zyh.js';
 import { createDektAdapter } from './dekt.js';
 
 const FACTORIES = {
-  mock: createMockAdapter,
   zyh: createZyhAdapter,
   dekt: createDektAdapter,
 };

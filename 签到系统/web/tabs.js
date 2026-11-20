@@ -60,3 +60,17 @@ document.addEventListener('keydown', (e) => {
 
 const initial = new URLSearchParams(location.search).get('tab') === 'console' ? 'console' : 'display';
 setView(initial, { push: false });
+
+/**
+ * 每次新开页面（含双击启动脚本）都回到「流程说明」。
+ * 用 sessionStorage 记一次：同一标签页 F5 刷新仍停在当前视图，
+ * 避免现场演示中途刷新被弹回首页。
+ */
+if (initial === 'display' && !sessionStorage.getItem('checkin.entered')) {
+  sessionStorage.setItem('checkin.entered', '1');
+  fetch('/api/view', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ view: 'flow' }),
+  }).catch(() => {});
+}

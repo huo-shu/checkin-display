@@ -370,6 +370,43 @@ async function loadCreds() {
   }
 }
 
+/* 导入/导出：换电脑时搬账号，文件含明文密码 */
+$('credExport').onclick = async () => {
+  if (!state?.operator) return needLogin();
+  if (!confirm('导出的文件包含明文密码，仅用于迁移到其他电脑。继续导出？')) return;
+  const r = await api('/api/credentials/export', undefined, 'GET');
+  if (!r.ok) return ($('credIO').textContent = r.error || '导出失败');
+  const blob = new Blob([JSON.stringify(r.data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `平台账号-${new Date().toLocaleDateString('sv-SE')}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+  $('credIO').textContent = '已导出（含明文密码，请妥善保管）';
+};
+
+$('credImport').onchange = async (e) => {
+  const f = e.target.files?.[0];
+  if (!f) return;
+  e.target.value = '';
+  if (!state?.operator) return needLogin();
+  let data;
+  try {
+    data = JSON.parse(await f.text());
+  } catch {
+    $('credIO').textContent = '文件不是有效的 JSON';
+    return;
+  }
+  const r = await api('/api/credentials/import', { data });
+  if (!r.ok) return ($('credIO').textContent = r.error || '导入失败');
+  creds = r.credentials;
+  renderCreds();
+  $('credIO').textContent = `已导入：新增 ${r.added} 条，更新 ${r.updated} 条`;
+};
+
 /* ---------- 日志 ---------- */
 
 async function loadLogs() {

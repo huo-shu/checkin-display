@@ -126,7 +126,7 @@ function renderFlow() {
     el.innerHTML = '';
     const text = (f.text || '').trim();
     if (!text) {
-      el.innerHTML = '<p class="doc-empty">尚未填写流程说明，点右下角「工具」开始编辑</p>';
+      el.innerHTML = '<p class="doc-empty">尚未填写流程说明，点右上角「编辑」开始</p>';
     } else {
       for (const line of text.split(/\n+/)) {
         const p = document.createElement('p');

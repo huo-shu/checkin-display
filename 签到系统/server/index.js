@@ -7,7 +7,7 @@ import { BrowserSession } from './browser.js';
 import { Engine } from './engine.js';
 import { logRequest, recentRequests, requestStats, requestPage } from './audit.js';
 import { login, logout, operatorName, requireOperator, remainingMs, touch } from './auth.js';
-import { loadCred, listCreds, upsertCred, deleteCred, setActiveCred } from './credentials.js';
+import { loadCred, listCreds, upsertCred, deleteCred, setActiveCred, exportCreds, importCreds } from './credentials.js';
 import { loadRoll, importRoll, setStatus, resetRoll, exportRoll, exportPath } from './roll.js';
 import { loadViews, setFlow, setTransform, setSeatFile, saveImageBuffer, setLastView, removeLate, uploadPath, excelToPng } from './views.js';
 
@@ -74,6 +74,8 @@ const PROTECTED = new Set([
   '/api/credentials',
   '/api/credentials/delete',
   '/api/credentials/active',
+  '/api/credentials/export',
+  '/api/credentials/import',
   '/api/zyh/manual-code',
   '/api/sync',
   '/api/code/refresh',
@@ -555,6 +557,20 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/credentials/export' && req.method === 'GET') {
+      return sendJson(res, { ok: true, data: exportCreds() });
+    }
+
+    if (p === '/api/credentials/import' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const r = importCreds(body.data || body);
+        return sendJson(res, { ok: true, ...r });
+      } catch (e) {
+        return sendJson(res, { ok: false, error: e.message }, 200);
+      }
+    }
+
     // ---- 志愿汇手动编码兜底 ----
     if (p === '/api/zyh/manual-code' && req.method === 'POST') {
       const body = await readBody(req);
@@ -659,11 +675,12 @@ await engine.start();
 
 const PORT = Number(process.env.PORT) || config.server.port;
 server.listen(PORT, config.server.host, () => {
-  const base = `http://${config.server.host}:${config.server.port}`;
+  const base = `http://${config.server.host}:${PORT}`;
   console.log('');
   console.log('  签到大屏已启动');
-  console.log(`  大屏（投屏用）  ${base}/display`);
-  console.log(`  控制台          ${base}/admin`);
+  console.log(`  大屏（投屏用）  ${base}/`);
+  console.log(`  控制台          ${base}/?tab=console`);
+  console.log('  大屏页按 F2 可在控制台与大屏之间切换');
   console.log(`  活动            ${config.activity.name} ${config.activity.date || ''}`);
   console.log(`  轮询            ${config.polling.baseMs / 1000}s 起 / 最慢 ${config.polling.maxIdleMs / 1000}s`);
   console.log('');

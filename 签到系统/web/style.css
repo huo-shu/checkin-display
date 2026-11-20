@@ -866,19 +866,6 @@ textarea { width: 100%; font-family: var(--mono); font-size: 12px; line-height: 
 .pane-image { display: grid; place-items: center; background: #0b1220; padding: 20px; }
 .pane-image img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 20px 60px -20px rgba(0,0,0,.6); }
 .pane-empty { color: #94a3b8; font-size: 18px; }
-.late-nav {
-  position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 18px;
-  background: rgba(15, 23, 42, .72); color: #fff; padding: 8px 16px; border-radius: 999px;
-  backdrop-filter: blur(6px);
-}
-.late-nav span { font-size: 14px; font-variant-numeric: tabular-nums; }
-.round {
-  width: 34px; height: 34px; border-radius: 50%; border: 0;
-  background: rgba(255,255,255,.14); color: #fff; font-size: 20px; line-height: 1;
-}
-.round:hover { background: rgba(255,255,255,.28); }
-
 /* 顶栏登录按钮三种状态 */
 .btn.top-login.done { background: #e8f6ec; color: #15733c; border-color: #bfe6cc; cursor: default; opacity: 1; }
 .btn.top-login:disabled { opacity: 1; }
@@ -921,7 +908,7 @@ textarea { width: 100%; font-family: var(--mono); font-size: 12px; line-height: 
 .view-display { position: relative; overflow: hidden; }
 .pane-platform { display: block; }
 
-/* ============================ 悬浮工具条 ============================ */
+/* ============================ 图片舞台 ============================ */
 
 .stage-box {
   position: absolute; inset: 0;
@@ -937,36 +924,6 @@ textarea { width: 100%; font-family: var(--mono); font-size: 12px; line-height: 
 }
 .pane-image { position: absolute; inset: 0; background: #0b1220; }
 
-.float-tools { position: absolute; right: 18px; bottom: 18px; z-index: 30; }
-.ft-toggle {
-  border: 0; border-radius: 999px; padding: 9px 16px; font-size: 13px;
-  background: rgba(15,23,42,.82); color: #fff; backdrop-filter: blur(6px);
-  box-shadow: 0 8px 24px -8px rgba(0,0,0,.5);
-}
-.ft-panel {
-  position: absolute; right: 0; bottom: 84px;
-  display: flex; flex-direction: column; gap: 8px;
-  min-width: 380px; max-width: min(680px, 72vw);
-  background: rgba(15,23,42,.92); padding: 10px; border-radius: 14px;
-  backdrop-filter: blur(10px); box-shadow: 0 16px 40px -12px rgba(0,0,0,.6);
-}
-.ft-row { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
-.ft-btn {
-  border: 0; border-radius: 8px; padding: 6px 10px; font-size: 12.5px;
-  background: rgba(255,255,255,.14); color: #fff;
-  white-space: nowrap; flex: 0 0 auto;
-}
-.ft-btn:hover { background: rgba(255,255,255,.26); }
-.ft-btn.danger { background: rgba(220,38,38,.75); }
-.ft-sel, .ft-input {
-  border: 0; border-radius: 8px; padding: 6px 8px; font-size: 12.5px;
-  background: rgba(255,255,255,.14); color: #fff; max-width: 150px;
-}
-.ft-input { flex: 1 1 150px; min-width: 120px; max-width: none; }
-.ft-input::placeholder { color: rgba(255,255,255,.5); }
-.ft-color { display: flex; align-items: center; gap: 4px; font-size: 12px; color: rgba(255,255,255,.8); }
-.ft-color input { width: 26px; height: 22px; border: 0; background: transparent; padding: 0; }
-.ft-label { font-size: 12px; color: rgba(255,255,255,.75); min-width: 42px; text-align: center; }
 .file-btn { position: relative; }
 
 /* 流程编辑浮层 */
@@ -1007,7 +964,6 @@ body[data-view='console'] .view-switch { pointer-events: none; opacity: .35; fil
 }
 .tb:hover { background: var(--line-soft); }
 .tb.on { background: var(--ink); color: #fff; }
-.tb.icon { font-size: 15px; padding: 3px 8px; }
 .tb.danger { color: #b91c1c; }
 .tb-sel { border: 0; background: transparent; font-size: 12.5px; color: var(--ink-2); max-width: 92px; }
 .tb-label { font-size: 12px; color: var(--muted); min-width: 38px; text-align: center; }

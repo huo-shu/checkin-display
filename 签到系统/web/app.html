@@ -73,13 +73,13 @@
   <!-- 座位表 -->
   <section class="pane pane-image" id="pane-seat" hidden>
     <div class="stage-box"><img id="seatImg" alt="座位表" /></div>
-    <div class="pane-empty" id="seatEmpty">尚未导入座位表（右下角「工具」→ 导入）</div>
+    <div class="pane-empty" id="seatEmpty">尚未导入座位表（点右上角「导入图片」或「导入 Excel」）</div>
   </section>
 
   <!-- 补签单 -->
   <section class="pane pane-image" id="pane-late" hidden>
     <div class="stage-box"><img id="lateImg" alt="补签单" /></div>
-    <div class="pane-empty" id="lateEmpty">尚未导入补签单（右下角「工具」→ 添加图片）</div>
+    <div class="pane-empty" id="lateEmpty">尚未导入补签单（点右上角「添加」）</div>
   </section>
 
   <!-- 点名签到 -->
@@ -159,7 +159,7 @@
   <div class="modal-mask" id="codeModal" hidden>
     <div class="modal-box">
       <div class="modal-title">手动修改志愿汇活动编码</div>
-      <p class="modal-warn">操作员手动填入的活动编码，将会覆盖系统值。平台恢复后请点右侧「⟳」清除，回到自动读取。</p>
+      <p class="modal-warn">操作员手动填入的活动编码，将会覆盖系统值。平台恢复后请点「重置」清除，回到自动读取。</p>
       <input class="modal-input" id="codeInput" placeholder="请输入活动编码" />
       <div class="modal-actions">
         <button class="btn primary" id="codeOk">确认</button>
@@ -212,6 +212,11 @@
         <div class="card">
           <h2>平台账号</h2>
           <p class="hint">可保存多条，启用的那条用于自动登录；写入本地 <code>data/credentials.json</code>。</p>
+          <div class="row-actions" style="margin:-2px 0 12px">
+            <label class="btn mini-btn file-btn">导入账号<input type="file" id="credImport" accept=".json,application/json" hidden /></label>
+            <button class="btn mini-btn" id="credExport">导出账号</button>
+            <span class="hint" id="credIO" style="align-self:center"></span>
+          </div>
 
           <div class="cred-block">
             <h3>志愿汇<button class="btn mini-btn add-cred" data-platform="zyh" style="margin-left:8px">添加</button></h3>

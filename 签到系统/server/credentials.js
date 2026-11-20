@@ -154,3 +154,65 @@ export function setActiveCred(kind, id) {
   save();
   return listCreds();
 }
+
+/**
+ * 导出账号表（含明文密码，仅用于换电脑时搬迁）。
+ * 不导出内部 id：导入端重新分配，避免两处 id 撞车。
+ */
+export function exportCreds() {
+  const db = load();
+  const dump = (list) => list.map((x) => ({ name: x.name || '', user: x.user, pass: x.pass || '', active: !!x.active }));
+  return {
+    app: 'checkin-display',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    zyh: dump(db.zyh),
+    dekt: dump(db.dekt),
+  };
+}
+
+/**
+ * 导入账号表：按「平台 + 账号」去重。
+ * 已存在则更新备注与密码（密码为空则保留原值），不存在则追加。
+ */
+export function importCreds(payload) {
+  if (!payload || typeof payload !== 'object') throw new Error('文件内容不是有效的账号表');
+  const db = load();
+  let added = 0;
+  let updated = 0;
+
+  for (const kind of ['zyh', 'dekt']) {
+    const incoming = Array.isArray(payload[kind]) ? payload[kind] : [];
+    for (const raw of incoming) {
+      const user = String(raw?.user || '').trim();
+      if (!user) continue;
+      const pass = String(raw?.pass || '');
+      const name = String(raw?.name || '').trim();
+      const hit = db[kind].find((x) => x.user === user);
+      if (hit) {
+        if (name) hit.name = name;
+        if (pass) hit.pass = pass;
+        updated += 1;
+      } else {
+        db[kind].push({ id: newId(), name: name || '未命名', user, pass, active: false });
+        added += 1;
+      }
+    }
+  }
+
+  // 保证每个平台恰好有一条启用项
+  for (const kind of ['zyh', 'dekt']) {
+    const list = db[kind];
+    const actives = list.filter((x) => x.active);
+    if (actives.length > 1) actives.slice(1).forEach((x) => (x.active = false));
+    if (list.length && !list.some((x) => x.active)) {
+      const preferred = payload[kind]?.find?.((x) => x.active);
+      const pick = preferred ? list.find((x) => x.user === String(preferred.user || '').trim()) : null;
+      (pick || list[0]).active = true;
+    }
+  }
+
+  if (!added && !updated) throw new Error('文件里没有可导入的账号');
+  save();
+  return { credentials: listCreds(), added, updated };
+}

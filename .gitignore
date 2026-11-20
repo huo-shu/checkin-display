@@ -4,6 +4,12 @@
 # 运行时数据（名单、上传图片、导出、日志、浏览器 profile）
 签到系统/data/*
 
+# 便携运行环境（由 devtools/fetch-node.mjs 生成）
+签到系统/runtime/
+
+# 发布包
+dist/
+
 # 依赖
 node_modules/
 签到系统/node_modules/

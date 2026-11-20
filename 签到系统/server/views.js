@@ -13,7 +13,7 @@ import { DATA, ROOT } from './paths.js';
  *     seat:{file, transform, updatedAt},
  *     late:{items:[{file, transform}], updatedAt}
  *   }
- * 图片放 data/uploads/，transform 记录缩放与位移，供大屏悬浮工具调。
+ * 图片放 data/uploads/，transform 记录缩放与位移，供大屏顶栏工具调整。
  */
 
 const FILE = path.join(DATA, 'views.json');

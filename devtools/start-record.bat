@@ -22,9 +22,9 @@ if not defined NODE (
   exit /b 1
 )
 
-if not exist "%~dp0tools\record-menu.mjs" (
+if not exist "%~dp0record-menu.mjs" (
   echo.
-  echo   [ERROR] tools\record-menu.mjs not found.
+  echo   [ERROR] record-menu.mjs not found.
   echo   Put this file back into the check-in system folder.
   echo.
   pause
@@ -33,7 +33,7 @@ if not exist "%~dp0tools\record-menu.mjs" (
 
 echo.
 echo   Node: "%NODE%"
-"%NODE%" "%~dp0tools\record-menu.mjs"
+"%NODE%" "%~dp0record-menu.mjs"
 set RC=%ERRORLEVEL%
 echo.
 if not "%RC%"=="0" echo   [EXIT %RC%]

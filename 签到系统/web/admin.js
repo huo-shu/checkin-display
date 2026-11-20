@@ -12,7 +12,7 @@ let logPage = 1;
 let logPages = 1;
 let authTick = { at: 0, remain: 0 };
 
-const SYNC_LABEL = { ok: '正常', polling: '同步中', error: '失败', login: '待登录', paused: '已暂停', idle: '准备中' };
+const SYNC_LABEL = { ok: '正常', polling: '同步中', error: '失败', login: '待登录', paused: '已暂停', noactivity: '未绑定活动', idle: '准备中' };
 
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

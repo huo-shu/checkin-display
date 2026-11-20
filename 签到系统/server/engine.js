@@ -255,7 +255,13 @@ export class Engine {
       this.emit();
       return code;
     } catch (e) {
-      this.state.code = { kind: 'none', text: '', imageDataUrl: '', updatedAt: Date.now(), note: e.message };
+      const note =
+        e.code === 'NO_BROWSER'
+          ? '等待登录' + (stage.adapter === 'dekt' ? '第二课堂' : '志愿汇')
+          : /timeout|timed out/i.test(e.message)
+            ? '页面响应超时，正在重试…'
+            : e.message;
+      this.state.code = { kind: 'none', text: '', imageDataUrl: '', updatedAt: Date.now(), note };
       if (!quiet) this.emit();
       return this.state.code;
     }
@@ -286,7 +292,7 @@ export class Engine {
     try {
       const ready = await this.adapter.ensureReady();
       if (!ready.ok) {
-        sync.state = ready.needLogin ? 'login' : 'paused';
+        sync.state = ready.needLogin ? 'login' : ready.needActivity ? 'noactivity' : 'paused';
         sync.error = '';
         sync.reason = ready.reason || '';
         this.currentDelay = this.config.polling.maxIdleMs;

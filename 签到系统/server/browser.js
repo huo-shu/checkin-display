@@ -49,7 +49,7 @@ export class BrowserSession {
   async ensure() {
     if (this.browser && this.browser.connected) return this.browser;
     if (!this.allowLaunch) {
-      const e = new Error('浏览器尚未启动：请到控制台点「登录第二课堂」或「登录志愿汇」');
+      const e = new Error('浏览器尚未启动：请点右上角「登录第二课堂」或「登录志愿汇」');
       e.code = 'NO_BROWSER';
       throw e;
     }

@@ -284,6 +284,8 @@ const server = http.createServer(async (req, res) => {
         else if (typeof adapter.fillLogin === 'function') r = await adapter.fillLogin();
         else r = { ok: false, message: '该阶段不支持自动登录' };
         engine.setLogin(stageId, !!r.ok, r.ok ? '' : r.message || '');
+        // 登录成功后立刻刷一次，别等下一个轮询周期
+        if (r.ok) engine.syncNow().catch(() => {});
         return sendJson(res, r);
       } catch (e) {
         engine.setLogin(stageId, false, e.message);

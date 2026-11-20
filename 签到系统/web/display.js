@@ -104,11 +104,12 @@ function renderPanes() {
   $('pane-late').hidden = v !== 'late';
   $('pane-platform').hidden = v !== 'dekt' && v !== 'zyh';
 
-  for (const row of document.querySelectorAll('.ft-row')) {
-    const forWhat = row.dataset.for;
-    row.hidden = forWhat === 'platform' ? v !== 'dekt' && v !== 'zyh' : forWhat !== v;
+  for (const g of document.querySelectorAll('.tool-group')) {
+    g.hidden = g.dataset.for !== v;
   }
-  $('floatTools').hidden = document.body.dataset.view === 'console';
+  // 手改编码只在志愿汇页出现（对二课没有意义）
+  $('btnManualCodeTop').hidden = v !== 'zyh';
+  $('topTools').hidden = document.body.dataset.view === 'console';
 }
 
 /* ---------------- 流程说明 ---------------- */
@@ -332,6 +333,11 @@ function renderList() {
       title = '读取失败';
       sub = '稍后自动重试';
       idle = true;
+    } else if (sync === 'noactivity') {
+      mark = '!';
+      title = '未绑定活动';
+      sub = '请到控制台「活动绑定」选择活动';
+      idle = true;
     } else if (sync === 'paused') {
       mark = '!';
       title = '已暂停';
@@ -409,6 +415,7 @@ function syncText() {
   if (s.state === 'polling') return { cls: 'polling', text: '同步中…', tip: '' };
   if (s.state === 'error') return { cls: 'err', text: `同步失败 · ${nextIn}s 后重试`, tip: s.error };
   if (s.state === 'login') return { cls: 'err', text: '等待登录', tip: s.reason };
+  if (s.state === 'noactivity') return { cls: 'err', text: '未绑定活动', tip: s.reason };
   if (s.state === 'paused') return { cls: '', text: '已暂停', tip: s.reason };
   if (ago === null) return { cls: '', text: '准备中…', tip: '' };
   return { cls: 'ok', text: `${ago}s 前同步 · 下次 ${nextIn}s`, tip: `每 ${Math.round(s.intervalMs / 1000)}s 一次 · ${s.reason || ''}` };
@@ -517,34 +524,44 @@ function connect() {
 
 setInterval(renderFoot, 1000);
 
-/* ---------------- 工具条 ---------------- */
+/* ---------------- 顶栏工具 ---------------- */
 
-$('ftToggle').onclick = () => {
-  const p = $('ftPanel');
-  p.hidden = !p.hidden;
-};
-
-/* 流程说明样式 */
 async function saveFlowStyle(patch) {
   const s = { ...(state.views?.flow?.style || {}), ...patch };
   await api('/api/views/flow', { text: state.views?.flow?.text || '', style: s });
 }
 
-$('ftFlowEdit').onclick = () => {
+$('tbFlowEdit').onclick = () => {
   if (!state.operator) return needLogin();
   openFlowEditor();
 };
-$('ftFlowPlus').onclick = () => saveFlowStyle({ size: Math.min(96, (state.views?.flow?.style?.size || 30) + 4) });
-$('ftFlowMinus').onclick = () => saveFlowStyle({ size: Math.max(14, (state.views?.flow?.style?.size || 30) - 4) });
-$('ftFlowBold').onclick = () => saveFlowStyle({ bold: !state.views?.flow?.style?.bold });
-$('ftFlowFamily').onchange = (e) => saveFlowStyle({ family: e.target.value });
-$('ftFlowColor').oninput = (e) => saveFlowStyle({ color: e.target.value });
-$('ftFlowBg').oninput = (e) => saveFlowStyle({ bg: e.target.value });
+$('tbFlowPlus').onclick = () => saveFlowStyle({ size: Math.min(96, (state.views?.flow?.style?.size || 30) + 4) });
+$('tbFlowMinus').onclick = () => saveFlowStyle({ size: Math.max(14, (state.views?.flow?.style?.size || 30) - 4) });
+$('tbFlowBold').onclick = () => saveFlowStyle({ bold: !state.views?.flow?.style?.bold });
+$('tbFlowFamily').onchange = (e) => saveFlowStyle({ family: e.target.value });
+$('tbFlowColor').oninput = (e) => saveFlowStyle({ color: e.target.value });
+$('tbFlowBg').oninput = (e) => saveFlowStyle({ bg: e.target.value });
+$('tbFlowReset').onclick = async () => {
+  if (!state.operator) return needLogin();
+  await api('/api/views/flow', {
+    text: state.views?.flow?.text || '',
+    style: {
+      size: 30,
+      family: '"Microsoft YaHei", system-ui, sans-serif',
+      color: '#0f172a',
+      bg: '#fbfcfe',
+      lineHeight: 1.75,
+      align: 'left',
+      bold: false,
+    },
+  });
+  notify('样式已恢复默认');
+};
 
-/* 座位表 */
 async function uploadFile(kind, file) {
   if (!state.operator) return needLogin();
-  const res = await fetch(`/api/views/upload?kind=${kind}&name=${encodeURIComponent(file.name)}`, {
+  const url = '/api/views/upload?kind=' + kind + '&name=' + encodeURIComponent(file.name);
+  const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': file.type || 'application/octet-stream' },
     body: file,
@@ -568,27 +585,88 @@ $('seatExcel').onchange = async (e) => {
   e.target.value = '';
 };
 
-$('seatIn').onclick = () => {
-  const t = currentTransform('seat');
-  t.scale = Math.min(4, (t.scale || 1) * 1.12);
-  pushTransform('seat', t);
+/* 自由缩放：显示调整框，由鼠标拖八个把手 */
+let freeMode = false;
+$('tbSeatFree').onclick = () => {
+  freeMode = !freeMode;
+  $('tbSeatFree').classList.toggle('on', freeMode);
+  renderResizeFrame();
+  notify(freeMode ? '拖动图片边缘的把手调整大小，完成后点「自由缩放」退出' : '已退出自由缩放');
 };
-$('seatOut').onclick = () => {
+
+function imageBox() {
+  const img = $('seatImg');
+  if (!img || img.hidden) return null;
+  const r = img.getBoundingClientRect();
+  return r.width && r.height ? r : null;
+}
+
+function renderResizeFrame() {
+  const frame = $('resizeFrame');
+  const box = imageBox();
+  if (!freeMode || !box) {
+    frame.hidden = true;
+    return;
+  }
+  frame.hidden = false;
+  frame.style.left = box.left + 'px';
+  frame.style.top = box.top + 'px';
+  frame.style.width = box.width + 'px';
+  frame.style.height = box.height + 'px';
+}
+window.addEventListener('resize', renderResizeFrame);
+
+let resizeDrag = null;
+for (const h of document.querySelectorAll('.rh')) {
+  h.addEventListener('mousedown', (e) => {
+    if (!state.operator) return;
+    const t = currentTransform('seat');
+    resizeDrag = {
+      dir: h.dataset.h,
+      startX: e.clientX,
+      startY: e.clientY,
+      sx: t.sx || 1,
+      sy: t.sy || 1,
+      box: imageBox(),
+    };
+    e.preventDefault();
+    e.stopPropagation();
+  });
+}
+window.addEventListener('mousemove', (e) => {
+  if (!resizeDrag) return;
+  const dir = resizeDrag.dir;
+  const box = resizeDrag.box;
+  if (!box) return;
+  const dx = (e.clientX - resizeDrag.startX) / (box.width || 1);
+  const dy = (e.clientY - resizeDrag.startY) / (box.height || 1);
   const t = currentTransform('seat');
-  t.scale = Math.max(0.2, (t.scale || 1) / 1.12);
-  pushTransform('seat', t);
+  if (/e|w|ne|nw|se|sw/.test(dir)) {
+    const sign = dir.includes('w') ? -1 : 1;
+    t.sx = Math.max(0.2, Math.min(4, resizeDrag.sx + sign * dx * 2));
+  }
+  if (/n|s|ne|nw|se|sw/.test(dir)) {
+    const sign = dir.includes('n') ? -1 : 1;
+    t.sy = Math.max(0.2, Math.min(4, resizeDrag.sy + sign * dy * 2));
+  }
+  resizeDrag.cur = t;
+  applyTransform($('seatImg'), t);
+  requestAnimationFrame(renderResizeFrame);
+});
+window.addEventListener('mouseup', () => {
+  if (!resizeDrag) return;
+  const cur = resizeDrag.cur;
+  resizeDrag = null;
+  if (cur) pushTransform('seat', cur);
+  renderResizeFrame();
+});
+
+$('tbSeatReset').onclick = () => {
+  freeMode = false;
+  $('tbSeatFree').classList.remove('on');
+  renderResizeFrame();
+  pushTransform('seat', { scale: 1, sx: 1, sy: 1, dx: 0, dy: 0 });
 };
-$('seatWide').onclick = () => {
-  const t = currentTransform('seat');
-  t.sx = Math.min(3, (t.sx || 1) * 1.1);
-  pushTransform('seat', t);
-};
-$('seatTall').onclick = () => {
-  const t = currentTransform('seat');
-  t.sy = Math.min(3, (t.sy || 1) * 1.1);
-  pushTransform('seat', t);
-};
-$('seatReset').onclick = () => pushTransform('seat', { scale: 1, sx: 1, sy: 1, dx: 0, dy: 0 });
 
 /* 补签单 */
 $('lateFile').onchange = async (e) => {
@@ -598,7 +676,6 @@ $('lateFile').onchange = async (e) => {
   notify(r.ok ? '已添加补签单' : r.error || '导入失败');
   e.target.value = '';
 };
-
 $('latePrev').onclick = () => {
   const n = state?.views?.late?.items?.length || 0;
   if (!n) return;
@@ -611,17 +688,7 @@ $('lateNext').onclick = () => {
   lateIndex = (lateIndex + 1) % n;
   renderLate();
 };
-$('lateIn').onclick = () => {
-  const t = currentTransform('late');
-  t.scale = Math.min(4, (t.scale || 1) * 1.12);
-  pushTransform('late', t);
-};
-$('lateOut').onclick = () => {
-  const t = currentTransform('late');
-  t.scale = Math.max(0.2, (t.scale || 1) / 1.12);
-  pushTransform('late', t);
-};
-$('lateReset').onclick = () => pushTransform('late', { scale: 1, sx: 1, sy: 1, dx: 0, dy: 0 });
+$('tbLateReset').onclick = () => pushTransform('late', { scale: 1, sx: 1, sy: 1, dx: 0, dy: 0 });
 $('lateDel').onclick = async () => {
   const items = state?.views?.late?.items || [];
   if (!items.length) return;
@@ -629,13 +696,31 @@ $('lateDel').onclick = async () => {
   await api('/api/views/late/remove', { file: items[lateIndex].file });
 };
 
-/* 志愿汇编码兜底 */
-$('btnManualCode').onclick = async () => {
+/* 手动修改编码 */
+$('btnManualCodeTop').onclick = () => {
   if (!state.operator) return needLogin();
-  const code = $('manualCode').value.trim();
-  if (!code) return ($('manualMsg').textContent = '请输入编码');
+  $('codeModal').hidden = false;
+  $('codeInput').value = state.code.kind === 'text' ? state.code.text : '';
+  $('codeInput').focus();
+};
+$('codeCancel').onclick = () => {
+  $('codeModal').hidden = true;
+};
+$('codeOk').onclick = async () => {
+  const code = $('codeInput').value.trim();
+  if (!code) return;
   const r = await api('/api/zyh/manual-code', { code });
-  $('manualMsg').textContent = r.ok ? `已应用 ${r.code}` : r.error || '失败';
+  if (r.ok) {
+    $('codeModal').hidden = true;
+    notify('已使用手动编码 ' + r.code);
+  } else notify(r.error || '应用失败');
+};
+$('codeClear').onclick = async () => {
+  const r = await api('/api/zyh/manual-code', { code: '' });
+  if (r.ok) {
+    $('codeModal').hidden = true;
+    notify('已清除手动编码，恢复自动读取');
+  } else notify(r.error || '清除失败');
 };
 
 /* 底部按钮 */

@@ -301,6 +301,10 @@ export function createDektAdapter(stage, ctx) {
     kind: 'dekt',
 
     async ensureReady() {
+      // 先看有没有绑活动：没绑就不必拉起页面，也不该让用户等到超时
+      if (!cfg.activityId && !cfg.activityName) {
+        return { ok: false, needActivity: true, reason: '未绑定活动：请到控制台「活动绑定 · 第二课堂」选择活动' };
+      }
       let p;
       try {
         p = await page();
@@ -309,10 +313,7 @@ export function createDektAdapter(stage, ctx) {
         throw e;
       }
       if (/authserver|\/login$|\/cas/i.test(p.url())) {
-        return { ok: false, needLogin: true, reason: '第二课堂未登录：请到控制台点「登录第二课堂」完成登录' };
-      }
-      if (!cfg.activityId && !cfg.activityName) {
-        return { ok: false, reason: '未绑定活动：请从平台拉取活动并选择' };
+        return { ok: false, needLogin: true, reason: '第二课堂未登录：请点右上角「登录第二课堂」' };
       }
       return { ok: true };
     },
@@ -413,6 +414,10 @@ export function createDektAdapter(stage, ctx) {
     },
 
     async readCode() {
+      // 没绑活动就不该去读亮码：直接给明确提示，避免一直"正在读取"最后超时
+      if (!resolvedId && !cfg.activityName) {
+        return { kind: 'none', note: '未绑定活动：请到控制台「活动绑定 · 第二课堂」选择活动' };
+      }
       const p = await page();
       const id = await activityId(p);
       const url = `${origin}/sys/activity/erCodeImg?id=${id}&v=${Date.now()}`;

@@ -993,3 +993,45 @@ textarea { width: 100%; font-family: var(--mono); font-size: 12px; line-height: 
 
 /* 控制台里阶段切换整体失效（用 body 状态判断，避免被重渲染覆盖） */
 body[data-view='console'] .view-switch { pointer-events: none; opacity: .35; filter: grayscale(.4); }
+
+/* ============================ 顶栏工具栏 ============================ */
+
+.top-tools { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
+.tool-group {
+  display: flex; align-items: center; gap: 4px;
+  background: #fff; border: 1px solid var(--line); border-radius: 9px; padding: 3px;
+}
+.tb {
+  border: 0; background: transparent; padding: 5px 9px; font-size: 12.5px;
+  border-radius: 6px; color: var(--ink-2); white-space: nowrap;
+}
+.tb:hover { background: var(--line-soft); }
+.tb.on { background: var(--ink); color: #fff; }
+.tb.icon { font-size: 15px; padding: 3px 8px; }
+.tb.danger { color: #b91c1c; }
+.tb-sel { border: 0; background: transparent; font-size: 12.5px; color: var(--ink-2); max-width: 92px; }
+.tb-label { font-size: 12px; color: var(--muted); min-width: 38px; text-align: center; }
+.tb-color { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); }
+.tb-color input { width: 20px; height: 18px; border: 0; background: transparent; padding: 0; }
+
+/* 座位表自由缩放调整框 */
+.resize-frame { position: fixed; border: 2px dashed var(--accent); pointer-events: none; z-index: 40; }
+.rh { position: absolute; width: 12px; height: 12px; background: #fff; border: 2px solid var(--accent); border-radius: 2px; pointer-events: auto; }
+.rh.n { top: -7px; left: 50%; margin-left: -6px; cursor: ns-resize; }
+.rh.s { bottom: -7px; left: 50%; margin-left: -6px; cursor: ns-resize; }
+.rh.e { right: -7px; top: 50%; margin-top: -6px; cursor: ew-resize; }
+.rh.w { left: -7px; top: 50%; margin-top: -6px; cursor: ew-resize; }
+.rh.ne { right: -7px; top: -7px; cursor: nesw-resize; }
+.rh.nw { left: -7px; top: -7px; cursor: nwse-resize; }
+.rh.se { right: -7px; bottom: -7px; cursor: nwse-resize; }
+.rh.sw { left: -7px; bottom: -7px; cursor: nesw-resize; }
+
+/* 手动编码弹窗 */
+.modal-mask { position: fixed; inset: 0; background: rgba(15,23,42,.5); display: grid; place-items: center; z-index: 95; }
+.modal-box { background: #fff; border-radius: 14px; padding: 18px; width: min(460px, 90vw); box-shadow: 0 30px 80px -20px rgba(0,0,0,.5); }
+.modal-title { font-size: 15px; font-weight: 700; margin-bottom: 10px; }
+.modal-warn { font-size: 12.5px; color: #b45309; background: #fff7e6; border: 1px solid #f5e0b7; padding: 8px 10px; border-radius: 8px; margin: 0; }
+.modal-input { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 9px; margin: 12px 0; font-size: 16px; letter-spacing: .06em; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+
+body[data-view='console'] .top-tools { display: none; }

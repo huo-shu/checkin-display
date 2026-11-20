@@ -150,6 +150,9 @@ export function createZyhAdapter(stage, ctx) {
     kind: 'zyh',
 
     async ensureReady() {
+      if (!activityId) {
+        return { ok: false, needActivity: true, reason: '未绑定活动：请到控制台「活动绑定 · 志愿汇」选择活动' };
+      }
       let p;
       try {
         p = await page();
@@ -158,10 +161,7 @@ export function createZyhAdapter(stage, ctx) {
         throw e;
       }
       const ok = await detectLogin(p);
-      if (!ok) return { ok: false, needLogin: true, reason: '志愿汇未登录：请点顶栏「登录志愿汇」' };
-      if (!activityId) {
-        return { ok: false, reason: '未绑定活动：请从平台拉取活动并选择' };
-      }
+      if (!ok) return { ok: false, needLogin: true, reason: '志愿汇未登录：请点右上角「登录志愿汇」' };
       return { ok: true };
     },
 
@@ -258,13 +258,25 @@ export function createZyhAdapter(stage, ctx) {
       if (cfg.manualCode) {
         return { kind: 'text', text: String(cfg.manualCode), note: '手动录入的编码' };
       }
+      if (!activityId) {
+        return { kind: 'none', note: '未绑定活动：请到控制台「活动绑定 · 志愿汇」选择活动' };
+      }
+      // 必须先确认会话可用：否则会把上次存的编码当成"当前有效"显示出来
+      let p;
+      try {
+        p = await page();
+      } catch {
+        return { kind: 'none', note: '等待登录志愿汇' };
+      }
+      const st = await loginState(p);
+      if (st.onLogin) return { kind: 'none', note: '等待登录志愿汇' };
+
       // 活动编码在「签到活动管理」列表里才有值，选中活动时就带过来了
       if (cfg.activityCode) {
         return { kind: 'text', text: String(cfg.activityCode), note: '来自活动列表' };
       }
       if (cachedCode) return cachedCode;
 
-      const p = await page();
       if (cfg.codePageUrl && activityId) {
         const target = cfg.codePageUrl.replace('{activityId}', activityId);
         await p.goto(abs(p.mainFrame(), target), { waitUntil: 'domcontentloaded', timeout: 45000 }).catch(() => {});

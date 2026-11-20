@@ -15,7 +15,42 @@
     <button class="tab" data-view="console">控制台</button>
   </nav>
   <div class="view-switch" id="viewSwitch"></div>
+  <div class="top-tools" id="topTools">
+    <div class="tool-group" data-for="flow">
+      <button class="tb" id="tbFlowEdit">编辑</button>
+      <button class="tb" id="tbFlowBold" title="加粗">B</button>
+      <button class="tb" id="tbFlowMinus">A−</button>
+      <button class="tb" id="tbFlowPlus">A+</button>
+      <select class="tb-sel" id="tbFlowFamily" title="字体">
+        <option value='"Microsoft YaHei", system-ui, sans-serif'>微软雅黑</option>
+        <option value='"SimSun", serif'>宋体</option>
+        <option value='"KaiTi", "STKaiti", serif'>楷体</option>
+        <option value='"SimHei", sans-serif'>黑体</option>
+        <option value='Georgia, serif'>Georgia</option>
+      </select>
+      <label class="tb-color" title="文字颜色">字<input type="color" id="tbFlowColor" value="#0f172a" /></label>
+      <label class="tb-color" title="背景颜色">底<input type="color" id="tbFlowBg" value="#fbfcfe" /></label>
+      <button class="tb icon" id="tbFlowReset" title="重置样式">⟳</button>
+    </div>
+
+    <div class="tool-group" data-for="seat">
+      <label class="tb file-btn">导入图片<input type="file" id="seatFile" accept="image/*" hidden /></label>
+      <label class="tb file-btn">导入 Excel<input type="file" id="seatExcel" accept=".xlsx,.xls" hidden /></label>
+      <button class="tb" id="tbSeatFree" title="自由缩放">自由缩放</button>
+      <button class="tb icon" id="tbSeatReset" title="重置">⟳</button>
+    </div>
+
+    <div class="tool-group" data-for="late">
+      <button class="tb" id="latePrev">‹</button>
+      <span class="tb-label" id="lateCounter">0 / 0</span>
+      <button class="tb" id="lateNext">›</button>
+      <label class="tb file-btn">添加<input type="file" id="lateFile" accept="image/*" hidden /></label>
+      <button class="tb icon" id="tbLateReset" title="重置">⟳</button>
+      <button class="tb danger" id="lateDel">删除</button>
+    </div>
+  </div>
   <div class="topbar-right">
+    <button class="btn top-login" id="btnManualCodeTop" hidden>手动修改编码</button>
     <button class="btn top-login" id="btnPlatformLogin">登录第二课堂</button>
     <button class="mini" id="btnFull">全屏</button>
   </div>
@@ -92,51 +127,24 @@
     </div>
   </section>
 
-  <!-- 悬浮工具条（按视图切换内容） -->
-  <div class="float-tools" id="floatTools">
-    <button class="ft-toggle" id="ftToggle" title="工具">工具</button>
-    <div class="ft-panel" id="ftPanel" hidden>
-      <div class="ft-row" data-for="flow">
-        <button class="ft-btn" id="ftFlowEdit">编辑</button>
-        <button class="ft-btn" id="ftFlowBold">B</button>
-        <button class="ft-btn" id="ftFlowMinus">A−</button>
-        <button class="ft-btn" id="ftFlowPlus">A+</button>
-        <select class="ft-sel" id="ftFlowFamily">
-          <option value='"Microsoft YaHei", system-ui, sans-serif'>微软雅黑</option>
-          <option value='"SimSun", serif'>宋体</option>
-          <option value='"KaiTi", "STKaiti", serif'>楷体</option>
-          <option value='"SimHei", sans-serif'>黑体</option>
-          <option value='Georgia, serif'>Georgia</option>
-        </select>
-        <label class="ft-color">字<input type="color" id="ftFlowColor" value="#0f172a" /></label>
-        <label class="ft-color">底<input type="color" id="ftFlowBg" value="#fbfcfe" /></label>
-      </div>
+  <!-- 座位表自由缩放的调整框 -->
+  <div class="resize-frame" id="resizeFrame" hidden>
+    <i class="rh n" data-h="n"></i><i class="rh s" data-h="s"></i>
+    <i class="rh e" data-h="e"></i><i class="rh w" data-h="w"></i>
+    <i class="rh ne" data-h="ne"></i><i class="rh nw" data-h="nw"></i>
+    <i class="rh se" data-h="se"></i><i class="rh sw" data-h="sw"></i>
+  </div>
 
-      <div class="ft-row" data-for="seat">
-        <label class="ft-btn file-btn">导入图片<input type="file" id="seatFile" accept="image/*" hidden /></label>
-        <label class="ft-btn file-btn">导入 Excel<input type="file" id="seatExcel" accept=".xlsx,.xls" hidden /></label>
-        <button class="ft-btn" id="seatOut">−</button>
-        <button class="ft-btn" id="seatIn">+</button>
-        <button class="ft-btn" id="seatWide">横向</button>
-        <button class="ft-btn" id="seatTall">纵向</button>
-        <button class="ft-btn" id="seatReset">重置</button>
-      </div>
-
-      <div class="ft-row" data-for="late">
-        <label class="ft-btn file-btn">添加图片<input type="file" id="lateFile" accept="image/*" hidden /></label>
-        <button class="ft-btn" id="latePrev">‹</button>
-        <span class="ft-label" id="lateCounter">0 / 0</span>
-        <button class="ft-btn" id="lateNext">›</button>
-        <button class="ft-btn" id="lateOut">−</button>
-        <button class="ft-btn" id="lateIn">+</button>
-        <button class="ft-btn" id="lateReset">重置</button>
-        <button class="ft-btn danger" id="lateDel">删除</button>
-      </div>
-
-      <div class="ft-row" data-for="platform">
-        <input class="ft-input" id="manualCode" placeholder="志愿汇活动编码" />
-        <button class="ft-btn" id="btnManualCode">应用编码</button>
-        <span class="ft-label" id="manualMsg"></span>
+  <!-- 手动修改编码 -->
+  <div class="modal-mask" id="codeModal" hidden>
+    <div class="modal-box">
+      <div class="modal-title">手动修改志愿汇活动编码</div>
+      <p class="modal-warn">操作员手动填入的活动编码，将会覆盖系统值。平台恢复后请点右侧「⟳」清除，回到自动读取。</p>
+      <input class="modal-input" id="codeInput" placeholder="请输入活动编码" />
+      <div class="modal-actions">
+        <button class="btn primary" id="codeOk">确认</button>
+        <button class="tb icon" id="codeClear" title="清除备用编码">⟳</button>
+        <button class="btn" id="codeCancel">取消</button>
       </div>
     </div>
   </div>

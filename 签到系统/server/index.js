@@ -6,7 +6,6 @@ import { ensureDirs, WEB, CALIB, CONFIG_FILE, DATA } from './paths.js';
 import { BrowserSession } from './browser.js';
 import { Engine } from './engine.js';
 import { logRequest, recentRequests, requestStats, requestPage } from './audit.js';
-import { probe } from './probe.js';
 import { login, logout, operatorName, requireOperator, remainingMs, touch } from './auth.js';
 import { loadCred, listCreds, upsertCred, deleteCred, setActiveCred } from './credentials.js';
 import { loadRoll, importRoll, setStatus, resetRoll, exportRoll, exportPath } from './roll.js';
@@ -82,7 +81,6 @@ const PROTECTED = new Set([
   '/api/activity/select',
   '/api/browser/open',
   '/api/platform-login',
-  '/api/diag/probe',
   '/api/diag/page',
   '/api/special-code',
 ]);
@@ -255,18 +253,6 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // ---- 诊断：试参数组合 ----
-    if (p === '/api/diag/probe' && req.method === 'POST') {
-      const body = await readBody(req);
-      try {
-        const adapter = engine.adapterForId(body.stageId || 'dekt');
-        if (typeof adapter.probeSignup !== 'function') return sendJson(res, { ok: false, error: '该阶段不支持探测' }, 200);
-        const data = await adapter.probeSignup({ activityId: body.activityId });
-        return sendJson(res, { ok: true, ...data });
-      } catch (e) {
-        return sendJson(res, { ok: false, code: e.code || '', error: e.message }, 200);
-      }
-    }
 
     if (p === '/api/activity/select' && req.method === 'POST') {
       const body = await readBody(req);
@@ -627,15 +613,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- 平台探测（只读）----
-    if (p === '/api/probe/run' && req.method === 'POST') {
-      const body = await readBody(req);
-      const host = body.host || 'dekt.ncist.edu.cn';
-      const seconds = Math.min(60, Math.max(10, Number(body.seconds) || 25));
-      await browser.ensure();
-      const page = await browser.pageFor(host);
-      const report = await probe(page, { seconds });
-      return sendJson(res, { ok: true, report });
-    }
 
     if (p === '/api/calibration') {
       const platform = url.searchParams.get('platform') || 'dekt';

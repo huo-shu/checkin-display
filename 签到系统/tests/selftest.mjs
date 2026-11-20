@@ -54,15 +54,36 @@ ok('去重与空行', () => {
   assert.equal(p.length, 1);
 });
 
-console.log('\n[3] 轮询节奏（mock 适配器）');
+console.log('\n[3] 轮询节奏（内置假适配器）');
 const config = {
   activity: { name: 't' },
-  stages: [{ id: 'zyh', title: 'A', adapter: 'mock', mode: 'code', hint: '', config: { count: 20 } }],
+  stages: [{ id: 'zyh', title: 'A', adapter: 'zyh', mode: 'code', hint: '', config: { count: 20 } }],
   polling: { baseMs: 20000, minMs: 10000, maxIdleMs: 60000, maxBackoffMs: 180000, idleAfterMs: 120000 },
   display: {},
   initialStageIndex: 0,
 };
+
+// 不依赖真实平台：直接塞一个内存适配器，验证引擎的名单合并与节奏
+const people = Array.from({ length: 20 }, (_, i) => ({ id: 'S' + i, name: '同学' + i, no: '2023' + String(i).padStart(4, '0') }));
+const fake = {
+  async ensureReady() {
+    return { ok: true };
+  },
+  async readCode() {
+    return { kind: 'text', text: '123456', note: 'test' };
+  },
+  async refreshCode() {
+    return { ok: true };
+  },
+  async readMeta() {
+    return { time: '', venue: '', source: '' };
+  },
+  async readRoster() {
+    return { expected: people, signed: people.slice(0, 5), source: 'fake' };
+  },
+};
 const engine = new Engine({ config, browser: {}, audit: () => {}, onChange: () => {} });
+engine.adapters.set('zyh', fake);
 await engine.start();
 ok('首次读取到应到名单', () => assert.equal(engine.state.roster.expected, 20));
 ok('未签到 = 应到 − 已签', () => {

@@ -1,11 +1,11 @@
 # 凭据：绝不入库
 .local/
 
-# 运行时数据（日志、录制、浏览器 profile、诊断快照、活动绑定）
+# 运行时数据（名单、上传图片、导出、日志、浏览器 profile）
 签到系统/data/*
-!签到系统/data/roster.sample.csv
 
 # 依赖
+node_modules/
 签到系统/node_modules/
 
 # 工具与系统缓存

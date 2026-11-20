@@ -8,14 +8,12 @@ export const ROOT = path.resolve(here, '..');
 export const WEB = path.join(ROOT, 'web');
 export const DATA = path.join(ROOT, 'data');
 export const LOGS = path.join(DATA, 'logs');
-export const SHOTS = path.join(DATA, 'shots');
-export const PROBE = path.join(DATA, 'probe');
 export const CALIB = path.join(DATA, 'calibration');
 export const PROFILE = path.join(DATA, 'browser-profile');
 export const CONFIG_FILE = path.join(ROOT, 'config.json');
 
 export function ensureDirs() {
-  for (const d of [DATA, LOGS, SHOTS, PROBE, CALIB]) {
+  for (const d of [DATA, LOGS, CALIB]) {
     fs.mkdirSync(d, { recursive: true });
   }
 }

@@ -1,10 +1,16 @@
 import fs from 'node:fs';
-import puppeteer from 'puppeteer-core';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
 /**
- * 开发用截图工具：node tools/shot.mjs http://127.0.0.1:7801/display out.png 1920 1080
+ * 开发用截图工具：node devtools/shot.mjs <url> <out.png> [宽] [高]
  */
-const [url = 'http://127.0.0.1:7801/display', out = 'data/shot.png', w = '1920', h = '1080'] = process.argv.slice(2);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+// devtools 不自带依赖，复用软件目录里的 node_modules
+const requireFromApp = createRequire(path.resolve(HERE, '..', '签到系统', 'package.json'));
+const puppeteer = requireFromApp('puppeteer-core');
+const [url = 'http://127.0.0.1:7801/', out = path.resolve(HERE, '..', '签到系统', 'data', 'shot.png'), w = '1920', h = '1080'] = process.argv.slice(2);
 
 const EDGE = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',

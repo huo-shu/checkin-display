@@ -1,14 +1,16 @@
 /**
  * 录制器的端到端自测：起一个假站点，让页面自己点击/输入/发请求，验证四类记录都落盘。
- *   node tools/test-record.mjs
+ *   node devtools/test-record.mjs
  */
 import http from 'node:http';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { recordSession, buildSummary } from './record.mjs';
 
 const PORT = 7819;
-const OUT = path.resolve('data/record/_selftest');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const OUT = path.resolve(HERE, '..', '签到系统', 'data', 'record', '_selftest');
 const SECRET = 'zzz-not-a-real-secret-42';
 
 const PAGE = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>录制自测页</title></head>
@@ -68,7 +70,7 @@ const result = await recordSession({
   headless: true,
   seconds: 7,
   shots: true,
-  profile: path.resolve('data/record/_selftest-profile'),
+  profile: path.resolve(HERE, '..', '签到系统', 'data', 'record', '_selftest-profile'),
   log: () => {},
 });
 

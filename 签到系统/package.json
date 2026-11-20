@@ -3,11 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "签到大屏：左侧活动编码/动态二维码，右侧未签到名单",
+  "description": "签到大屏：活动编码/二维码 + 实时名单，本地只读",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch server/index.js",
+    "test": "node tests/selftest.mjs && node tests/test-dekt-map.mjs"
   },
   "dependencies": {
     "puppeteer-core": "^25.18.1",

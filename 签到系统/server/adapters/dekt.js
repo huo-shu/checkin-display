@@ -534,70 +534,8 @@ export function createDektAdapter(stage, ctx) {
     },
 
     /** 诊断：试几种参数组合，看名单接口到底认哪种（只在排障时手动调用） */
-    async probeSignup(opts = {}) {
-      const p = await page();
-      const id = opts.activityId || (await activityId(p));
-      const base = { activity_id: id, sortname: 'student_code', sortorder: 'asc', page: '1' };
-      const variants = [
-        { label: 'pagesize=500', params: { ...base, pagesize: '500' } },
-        { label: 'pagesize=100', params: { ...base, pagesize: '100' } },
-        { label: 'pagesize=50', params: { ...base, pagesize: '50' } },
-        { label: 'pagesize=50 + XHR头', params: { ...base, pagesize: '50' }, headers: { 'X-Requested-With': 'XMLHttpRequest' } },
-        { label: '只有 activity_id', params: { activity_id: id } },
-      ];
-
-      const out = [];
-      for (const v of variants) {
-        try {
-          const text = await fetchInPage(p, `${origin}/sys/activitysignup/list`, {
-            method: 'POST',
-            params: v.params,
-            headers: v.headers || {},
-            audit: ctx.audit,
-          });
-          let rows = -1;
-          let total = null;
-          try {
-            const j = JSON.parse(text);
-            rows = pickArray(j).length;
-            total = pickTotal(j, null);
-          } catch {
-            /* 不是 JSON */
-          }
-          out.push({ label: v.label, rows, total, head: text.slice(0, 400) });
-        } catch (e) {
-          out.push({ label: v.label, error: e.message });
-        }
-        await new Promise((r) => setTimeout(r, 250));
-      }
-      return { activityId: id, out };
-    },
 
     /** 诊断：原样返回接口结构与前几条记录，用于标定未知字段 */
-    async dumpRaw() {      const p = await page();
-      const a = await rawActivities(p, 20);
-      const signup = await post(p, '/sys/activitysignup/list', {
-        activity_id: await activityId(p),
-        sortname: 'student_code',
-        sortorder: 'asc',
-        page: '1',
-        pagesize: '5',
-      });
-      const sRows = pickArray(signup);
-      return {
-        activities: {
-          total: pickTotal(a.json, a.rows.length),
-          keys: Object.keys(a.rows[0] || {}),
-          inferred: inferActivityKeys(a.rows),
-          rows: a.rows.slice(0, 3),
-        },
-        signup: {
-          total: pickTotal(signup, sRows.length),
-          keys: Object.keys(sRows[0] || {}),
-          rows: sRows.slice(0, 3),
-        },
-      };
-    },
 
     async refreshCode() {
       cachedCode = null;

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
-import { PROFILE, SHOTS } from './paths.js';
+import { PROFILE } from './paths.js';
 
 const EDGE_CANDIDATES = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -158,11 +158,6 @@ export class BrowserSession {
     }
   }
 
-  async pageShot(page, name) {
-    const file = `${SHOTS}/${name}-${Date.now()}.png`;
-    await page.screenshot({ path: file, fullPage: false }).catch(() => {});
-    return file;
-  }
 }
 
 /** 在页面内用页面自己的 fetch 发请求（自动带 cookie / referer），并统一做只读校验与审计 */

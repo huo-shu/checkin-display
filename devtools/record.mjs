@@ -17,16 +17,20 @@
  *
  * 用法：
  *   node tools/record.mjs                 # 打开浏览器，按 Enter 结束
- *   node tools/record.mjs --minutes=20     # 20 分钟后自动结束
- *   node tools/record.mjs --url=http://dekt.ncist.edu.cn/
+ *   node devtools/record.mjs --minutes=20     # 20 分钟后自动结束
+ *   node devtools/record.mjs --url=http://dekt.ncist.edu.cn/
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns/promises';
 import { fileURLToPath } from 'node:url';
-import puppeteer from 'puppeteer-core';
-import { DATA } from '../server/paths.js';
+import { createRequire } from 'node:module';
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const requireFromApp = createRequire(path.resolve(HERE, '..', '签到系统', 'package.json'));
+const puppeteer = requireFromApp('puppeteer-core');
+// 录制产物统一落在软件的 data/ 下（已 gitignore）
+const DATA = path.resolve(HERE, '..', '签到系统', 'data');
 
 const EDGE_CANDIDATES = [
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',

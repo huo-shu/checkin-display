@@ -489,7 +489,7 @@ const server = http.createServer(async (req, res) => {
         const stage = config.stages.find((s) => s.id === 'zyh');
         if (!stage) throw new Error('未配置志愿汇阶段');
         stage.config = { ...stage.config, manualCode: code };
-        engine.adapters.delete('zyh');
+        engine.refreshAdapter('zyh');
         const snap = await engine.readCode({ quiet: false });
         return sendJson(res, { ok: true, code: snap.text || '', state: engine.snapshot() });
       } catch (e) {

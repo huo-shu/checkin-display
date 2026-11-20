@@ -19,6 +19,7 @@ let lastRecentAt = 0;
 let booted = false;
 let lateIndex = 0;
 let editingFlow = false;
+let freeMode = false;
 
 const keyOf = (p) => String(p.no || p.id || p.name || '');
 
@@ -199,6 +200,7 @@ function renderSeat() {
   const src = `/uploads/${s.file}?v=${s.updatedAt || 0}`;
   if (img.getAttribute('src') !== src) img.src = src;
   applyTransform(img, s.transform);
+  if (freeMode) requestAnimationFrame(renderResizeFrame);
 }
 
 function renderLate() {
@@ -586,7 +588,6 @@ $('seatExcel').onchange = async (e) => {
 };
 
 /* 自由缩放：显示调整框，由鼠标拖八个把手 */
-let freeMode = false;
 $('tbSeatFree').onclick = () => {
   freeMode = !freeMode;
   $('tbSeatFree').classList.toggle('on', freeMode);
@@ -788,6 +789,9 @@ for (const id of ['seatImg', 'lateImg']) {
     e.preventDefault();
     const t = currentTransform(kind);
     t.scale = Math.max(0.2, Math.min(4, (t.scale || 1) * (e.deltaY > 0 ? 0.94 : 1.06)));
+    // 先本地缩放（立即可见），再持久化；自由缩放框要跟着重新定位
+    applyTransform($(kind === 'seat' ? 'seatImg' : 'lateImg'), t);
+    if (kind === 'seat' && freeMode) requestAnimationFrame(renderResizeFrame);
     pushTransform(kind, t);
   }, { passive: false });
 }

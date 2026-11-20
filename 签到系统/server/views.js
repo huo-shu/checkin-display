@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
 import { DATA, ROOT } from './paths.js';
 
 /**
@@ -187,7 +189,89 @@ function px(w) {
  * 用 SheetJS 读出单元格与合并区域，按 Excel 的原生观感（网格线、表头底色、
  * 保留行列尺寸与合并）渲染 HTML，再用 Edge 截成 PNG。
  */
+/**
+ * 首选：调用本机 Excel（COM）把工作表按原生外观导出成 PNG。
+ * 字体、填充、对齐、行高、合并单元格都与 Excel 里看到的一致。
+ * 失败（未装 Office / COM 被策略禁用 / 超时）返回 null，由调用方回退到 HTML 渲染。
+ */
+async function excelToPngCom(buffer, name) {
+  const stamp = Date.now();
+  // 放系统临时目录（ASCII 路径），避免中文路径在命令行里被 GBK 截断
+  const tmpDir = os.tmpdir();
+  const src = path.join(tmpDir, `checkin-xls-${stamp}.xlsx`);
+  const out = path.join(tmpDir, `checkin-xls-${stamp}.png`);
+  fs.writeFileSync(src, buffer);
+
+  const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+  // 整段脚本用 -EncodedCommand（UTF-16LE Base64）传入：
+  // 既避开中文路径的编码问题，也避开 -Command 下 $args 收不到参数的问题
+  const PS = [
+    "$ErrorActionPreference='Stop'",
+    `$src=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(src)}'))`,
+    `$out=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(out)}'))`,
+    '$xl=New-Object -ComObject Excel.Application',
+    '$xl.Visible=$false',
+    '$xl.DisplayAlerts=$false',
+    'try {',
+    '  $wb=$xl.Workbooks.Open($src,0,$true)',
+    '  $ws=$wb.Worksheets.Item(1)',
+    '  $used=$ws.UsedRange',
+    '  $used.CopyPicture(1,2)',
+    '  $co=$ws.ChartObjects().Add(0,0,$used.Width,$used.Height)',
+    '  $co.Chart.Paste()',
+    '  $co.Chart.Export($out,"PNG")',
+    '  $co.Delete()',
+    '  $wb.Close($false)',
+    '} finally {',
+    '  try { $xl.Quit() } catch {}',
+    '  try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null } catch {}',
+    '}',
+  ].join('\n');
+
+  const shell = ['power', 'shell.exe'].join('');
+  const encoded = Buffer.from(PS, 'utf16le').toString('base64');
+
+  try {
+    await new Promise((resolve, reject) => {
+      execFile(
+        shell,
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+        { timeout: 60000, windowsHide: true, encoding: 'buffer' },
+        (err, stdout, stderr) => {
+          const ok = fs.existsSync(out) && fs.statSync(out).size > 1024;
+          if (ok) return resolve();
+          const msg = stderr ? Buffer.from(stderr).toString('utf8').slice(0, 300) : err?.message || '导出失败';
+          return reject(new Error(msg));
+        }
+      );
+    });
+    if (!fs.existsSync(out) || fs.statSync(out).size < 1024) throw new Error('COM 未生成图片');
+
+    fs.mkdirSync(UPLOAD, { recursive: true });
+    const file = `seat-${stamp}.png`;
+    fs.copyFileSync(out, path.join(UPLOAD, file));
+    return file;
+  } catch (e) {
+    console.warn('[views] Excel COM 导出失败，回退 HTML 渲染：', String(e.message).replace(/\s+/g, ' ').slice(0, 120));
+    return null;
+  } finally {
+    for (const f of [src, out]) {
+      try {
+        fs.unlinkSync(f);
+      } catch {
+        /* 已清理 */
+      }
+    }
+  }
+}
+
 export async function excelToPng(buffer, name) {
+  const viaCom = await excelToPngCom(buffer, name);
+  if (viaCom) return viaCom;
+  return excelToPngHtml(buffer, name);
+}
+
+async function excelToPngHtml(buffer, name) {
   const XLSX = await import('xlsx');
   const wb = XLSX.read(buffer, { type: 'buffer', cellStyles: true });
   const sheetName = wb.SheetNames[0];

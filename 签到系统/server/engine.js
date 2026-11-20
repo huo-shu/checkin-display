@@ -181,6 +181,16 @@ export class Engine {
     return this.adapterFor(stage);
   }
 
+  /**
+   * 配置改了（比如手动编码）后，必须让当前适配器重新读配置。
+   * 只删 map 不够：this.adapter 还指着旧实例，旧实例的 cfg 已经过期。
+   */
+  refreshAdapter(stageId) {
+    const stage = this.config.stages.find((s) => s.id === stageId);
+    this.adapters.delete(stageId);
+    if (stage && this.currentStage().id === stageId) this.adapter = this.adapterFor(stage);
+  }
+
   setClients(n) {
     this.clients = n;
   }

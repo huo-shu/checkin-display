@@ -30,14 +30,14 @@
       </select>
       <label class="tb-color" title="文字颜色">字<input type="color" id="tbFlowColor" value="#0f172a" /></label>
       <label class="tb-color" title="背景颜色">底<input type="color" id="tbFlowBg" value="#fbfcfe" /></label>
-      <button class="tb icon" id="tbFlowReset" title="重置样式">⟳</button>
+      <button class="tb" id="tbFlowReset">重置</button>
     </div>
 
     <div class="tool-group" data-for="seat">
       <label class="tb file-btn">导入图片<input type="file" id="seatFile" accept="image/*" hidden /></label>
       <label class="tb file-btn">导入 Excel<input type="file" id="seatExcel" accept=".xlsx,.xls" hidden /></label>
       <button class="tb" id="tbSeatFree" title="自由缩放">自由缩放</button>
-      <button class="tb icon" id="tbSeatReset" title="重置">⟳</button>
+      <button class="tb" id="tbSeatReset">重置</button>
     </div>
 
     <div class="tool-group" data-for="late">
@@ -45,7 +45,7 @@
       <span class="tb-label" id="lateCounter">0 / 0</span>
       <button class="tb" id="lateNext">›</button>
       <label class="tb file-btn">添加<input type="file" id="lateFile" accept="image/*" hidden /></label>
-      <button class="tb icon" id="tbLateReset" title="重置">⟳</button>
+      <button class="tb" id="tbLateReset">重置</button>
       <button class="tb danger" id="lateDel">删除</button>
     </div>
   </div>
@@ -143,8 +143,8 @@
       <input class="modal-input" id="codeInput" placeholder="请输入活动编码" />
       <div class="modal-actions">
         <button class="btn primary" id="codeOk">确认</button>
-        <button class="tb icon" id="codeClear" title="清除备用编码">⟳</button>
         <button class="btn" id="codeCancel">取消</button>
+        <button class="btn" id="codeClear">重置</button>
       </div>
     </div>
   </div>

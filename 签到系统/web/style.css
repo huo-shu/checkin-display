@@ -87,7 +87,7 @@ body.app {
 }
 
 .tab.on { background: #fff; color: var(--ink); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
-.topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.topbar-right { margin-left: 8px; display: flex; align-items: center; gap: 8px; }
 
 .stage-switch { margin-left: 6px; }
 .stage-switch .seg-btn { font-size: 12.5px; padding: 5px 14px; }
@@ -929,7 +929,7 @@ textarea { width: 100%; font-family: var(--mono); font-size: 12px; line-height: 
   overflow: hidden;
 }
 .stage-box img {
-  max-width: none; max-height: none;
+  max-width: 100%; max-height: 100%;
   width: auto; height: auto;
   transform-origin: center center;
   user-select: none;
@@ -996,7 +996,7 @@ body[data-view='console'] .view-switch { pointer-events: none; opacity: .35; fil
 
 /* ============================ 顶栏工具栏 ============================ */
 
-.top-tools { display: flex; align-items: center; gap: 6px; margin-left: 10px; }
+.top-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .tool-group {
   display: flex; align-items: center; gap: 4px;
   background: #fff; border: 1px solid var(--line); border-radius: 9px; padding: 3px;
@@ -1035,3 +1035,4 @@ body[data-view='console'] .view-switch { pointer-events: none; opacity: .35; fil
 .modal-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 
 body[data-view='console'] .top-tools { display: none; }
+#btnFull { padding: 8px 14px; font-size: 13px; font-weight: 600; border-radius: 9px; }

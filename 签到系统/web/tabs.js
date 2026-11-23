@@ -49,6 +49,7 @@ document.addEventListener('click', touchSession, true);
 document.addEventListener('keydown', touchSession, true);
 
 document.addEventListener('keydown', (e) => {
+  if (document.body.dataset.present) return; // 放映窗口不切控制台
   if (e.key === 'F2' || (e.key === '`' && !/INPUT|TEXTAREA/.test(e.target.tagName))) {
     e.preventDefault();
     setView(document.body.dataset.view === 'console' ? 'display' : 'console');
@@ -66,7 +67,8 @@ setView(initial, { push: false });
  * 用 sessionStorage 记一次：同一标签页 F5 刷新仍停在当前视图，
  * 避免现场演示中途刷新被弹回首页。
  */
-if (initial === 'display' && !sessionStorage.getItem('checkin.entered')) {
+const isPresent = new URLSearchParams(location.search).has('present');
+if (!isPresent && initial === 'display' && !sessionStorage.getItem('checkin.entered')) {
   sessionStorage.setItem('checkin.entered', '1');
   fetch('/api/view', {
     method: 'POST',

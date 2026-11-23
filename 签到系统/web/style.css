@@ -1033,3 +1033,34 @@ body[data-view='console'] .topbar-right { margin-left: auto; }
 /* 顶栏防挤压：工具组不参与收缩，品牌与页签可让位 */
 .top-tools, .tool-group, .view-switch, .topbar-right { flex-shrink: 0; }
 .topbar { min-height: 56px; }
+
+/* ============================ 放映 ============================ */
+
+#btnPresent { padding: 8px 14px; font-size: 13px; font-weight: 600; border-radius: 9px; }
+
+/* 放映窗口只留内容，不带顶栏与控制台 */
+body[data-present='1'] .topbar { display: none; }
+body[data-present='1'] .view-console { display: none !important; }
+body[data-present='1'] .view-display { flex: 1; }
+
+.present-gate {
+  position: fixed; inset: 0; z-index: 200;
+  display: grid; place-items: center;
+  background: rgba(8, 15, 30, .6);
+  backdrop-filter: blur(3px);
+}
+.present-gate .btn { font-size: 18px; padding: 14px 30px; border-radius: 12px; }
+
+.screen-list { display: flex; flex-direction: column; gap: 8px; }
+.screen-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 11px 14px; border: 1px solid var(--line); border-radius: 10px;
+  background: #fff; cursor: pointer; text-align: left; width: 100%;
+}
+.screen-item:hover { border-color: var(--accent); background: var(--accent-soft); }
+.screen-item .s-main { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.screen-item .s-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.screen-item .s-tag {
+  font-size: 11px; color: var(--ink-2); background: var(--line-soft);
+  border-radius: 999px; padding: 2px 8px; white-space: nowrap;
+}

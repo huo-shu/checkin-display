@@ -185,84 +185,140 @@ function px(w) {
   return Math.round(Number(w) * 7 + 5);
 }
 
-/**
- * 用 SheetJS 读出单元格与合并区域，按 Excel 的原生观感（网格线、表头底色、
- * 保留行列尺寸与合并）渲染 HTML，再用 Edge 截成 PNG。
- */
+/* ---------------- Excel 原生导出 ---------------- */
+
+// Excel COM 共用系统剪贴板，两个导入同时跑会互相覆盖，这里全局串行
+let comChain = Promise.resolve();
+
+function withComLock(fn) {
+  const run = comChain.then(fn, fn);
+  comChain = run.then(
+    () => {},
+    () => {}
+  );
+  return run;
+}
+
+function pngInfo(file) {
+  try {
+    const b = fs.readFileSync(file);
+    if (b.length < 24 || b.toString('ascii', 12, 16) !== 'IHDR') return null;
+    return { size: b.length, w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+  } catch {
+    return null;
+  }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 /**
  * 首选：调用本机 Excel（COM）把工作表按原生外观导出成 PNG。
- * 字体、填充、对齐、行高、合并单元格都与 Excel 里看到的一致。
- * 失败（未装 Office / COM 被策略禁用 / 超时）返回 null，由调用方回退到 HTML 渲染。
+ *
+ * 两个关键点，少一个都会“导入好几次才成功”：
+ *  1. Excel 必须 Visible=true。隐藏窗口下 CopyPicture 只得到 819 字节的空白图；
+ *     窗口缩到 420×320 即可，不影响截取范围，也能少挡屏幕。
+ *  2. CopyPicture 之后要等剪贴板就绪再 Paste，Paste 之后要等一会再 Export。
+ *
+ * 单次失败会原地重试 3 次，全部失败才回退 HTML 渲染。
  */
 async function excelToPngCom(buffer, name) {
-  const stamp = Date.now();
-  // 放系统临时目录（ASCII 路径），避免中文路径在命令行里被 GBK 截断
-  const tmpDir = os.tmpdir();
-  const src = path.join(tmpDir, `checkin-xls-${stamp}.xlsx`);
-  const out = path.join(tmpDir, `checkin-xls-${stamp}.png`);
-  fs.writeFileSync(src, buffer);
+  return withComLock(async () => {
+    const stamp = Date.now();
+    const tmpDir = os.tmpdir();
+    const src = path.join(tmpDir, `checkin-xls-${stamp}.xlsx`);
+    const outs = [];
+    fs.writeFileSync(src, buffer);
 
-  const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
-  // 整段脚本用 -EncodedCommand（UTF-16LE Base64）传入：
-  // 既避开中文路径的编码问题，也避开 -Command 下 $args 收不到参数的问题
-  const PS = [
-    "$ErrorActionPreference='Stop'",
-    `$src=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(src)}'))`,
-    `$out=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(out)}'))`,
-    '$xl=New-Object -ComObject Excel.Application',
-    '$xl.Visible=$false',
-    '$xl.DisplayAlerts=$false',
-    'try {',
-    '  $wb=$xl.Workbooks.Open($src,0,$true)',
-    '  $ws=$wb.Worksheets.Item(1)',
-    '  $used=$ws.UsedRange',
-    '  $used.CopyPicture(1,2)',
-    '  $co=$ws.ChartObjects().Add(0,0,$used.Width,$used.Height)',
-    '  $co.Chart.Paste()',
-    '  $co.Chart.Export($out,"PNG")',
-    '  $co.Delete()',
-    '  $wb.Close($false)',
-    '} finally {',
-    '  try { $xl.Quit() } catch {}',
-    '  try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null } catch {}',
-    '}',
-  ].join('\n');
+    const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+    const shell = ['power', 'shell.exe'].join('');
 
-  const shell = ['power', 'shell.exe'].join('');
-  const encoded = Buffer.from(PS, 'utf16le').toString('base64');
+    const script = (out) =>
+      [
+        "$ErrorActionPreference='Stop'",
+        "$ProgressPreference='SilentlyContinue'",
+        `$src=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(src)}'))`,
+        `$out=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(out)}'))`,
+        '$xl=New-Object -ComObject Excel.Application',
+        '$xl.Visible=$true',
+        '$xl.DisplayAlerts=$false',
+        '$wb=$null',
+        'try {',
+        '  $wb=$xl.Workbooks.Open($src,0,$true)',
+        '  $xl.Left=0; $xl.Top=0; $xl.Width=420; $xl.Height=320',
+        '  $ws=$wb.Worksheets.Item(1)',
+        '  $ws.Activate()',
+        '  $used=$ws.UsedRange',
+        '  $used.Select() | Out-Null',
+        '  $used.CopyPicture(1,2)',
+        '  Start-Sleep -Milliseconds 450',
+        '  $co=$ws.ChartObjects().Add(0,0,$used.Width,$used.Height)',
+        '  $co.Chart.Paste()',
+        '  Start-Sleep -Milliseconds 300',
+        '  $co.Chart.Export($out,"PNG")',
+        '  $co.Delete() | Out-Null',
+        '  $wb.Close($false) | Out-Null',
+        '  Write-Output ("OK " + $used.Width + "x" + $used.Height)',
+        '} catch {',
+        '  Write-Output ("ERR " + $_.Exception.Message)',
+        '  try { if ($wb) { $wb.Close($false) | Out-Null } } catch {}',
+        '  exit 1',
+        '} finally {',
+        '  try { $xl.Quit() | Out-Null } catch {}',
+        '  try { [System.Runtime.InteropServices.Marshal]::ReleaseComObject($xl) | Out-Null } catch {}',
+        '}',
+      ].join('\n');
 
-  try {
-    await new Promise((resolve, reject) => {
-      execFile(
-        shell,
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
-        { timeout: 60000, windowsHide: true, encoding: 'buffer' },
-        (err, stdout, stderr) => {
-          const ok = fs.existsSync(out) && fs.statSync(out).size > 1024;
-          if (ok) return resolve();
-          const msg = stderr ? Buffer.from(stderr).toString('utf8').slice(0, 300) : err?.message || '导出失败';
-          return reject(new Error(msg));
+    const runOnce = (out) =>
+      new Promise((resolve, reject) => {
+        const encoded = Buffer.from(script(out), 'utf16le').toString('base64');
+        execFile(
+          shell,
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+          { timeout: 45000, windowsHide: true, encoding: 'buffer' },
+          (err, stdout, stderr) => {
+            const info = pngInfo(out);
+            if (info && info.size >= 4096 && info.w >= 160 && info.h >= 30) return resolve(info);
+            const text = [stdout, stderr]
+              .filter(Boolean)
+              .map((b) => Buffer.from(b).toString('utf8'))
+              .join(' ')
+              .replace(/<[^>]+>/g, ' ')
+              .replace(/\s+/g, ' ')
+              .trim();
+            reject(new Error(text.slice(0, 220) || err?.message || '导出失败'));
+          }
+        );
+      });
+
+    let last = '';
+    try {
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const out = path.join(tmpDir, `checkin-xls-${stamp}-${attempt}.png`);
+        outs.push(out);
+        try {
+          const info = await runOnce(out);
+          fs.mkdirSync(UPLOAD, { recursive: true });
+          const file = `seat-${stamp}.png`;
+          fs.copyFileSync(out, path.join(UPLOAD, file));
+          console.log(`[views] Excel 原生导出成功（第 ${attempt} 次，${info.w}×${info.h}）`);
+          return file;
+        } catch (e) {
+          last = e.message;
+          if (attempt < 3) await sleep(400 * attempt);
         }
-      );
-    });
-    if (!fs.existsSync(out) || fs.statSync(out).size < 1024) throw new Error('COM 未生成图片');
-
-    fs.mkdirSync(UPLOAD, { recursive: true });
-    const file = `seat-${stamp}.png`;
-    fs.copyFileSync(out, path.join(UPLOAD, file));
-    return file;
-  } catch (e) {
-    console.warn('[views] Excel COM 导出失败，回退 HTML 渲染：', String(e.message).replace(/\s+/g, ' ').slice(0, 120));
-    return null;
-  } finally {
-    for (const f of [src, out]) {
-      try {
-        fs.unlinkSync(f);
-      } catch {
-        /* 已清理 */
+      }
+      console.warn('[views] Excel 原生导出失败，回退 HTML 渲染：', last.slice(0, 160));
+      return null;
+    } finally {
+      for (const f of [src, ...outs]) {
+        try {
+          fs.unlinkSync(f);
+        } catch {
+          /* 已清理 */
+        }
       }
     }
-  }
+  });
 }
 
 export async function excelToPng(buffer, name) {

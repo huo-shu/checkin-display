@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { loadEnv } from './env.js';
 import { loadConfig } from './config.js';
 import { ensureDirs, WEB, CALIB, CONFIG_FILE, DATA } from './paths.js';
 import { BrowserSession } from './browser.js';
@@ -10,6 +11,8 @@ import { login, logout, operatorName, requireOperator, remainingMs, touch } from
 import { loadCred, listCreds, upsertCred, deleteCred, setActiveCred, exportCreds, importCreds } from './credentials.js';
 import { loadRoll, importRoll, setStatus, resetRoll, exportRoll, exportPath } from './roll.js';
 import { loadViews, setFlow, setTransform, setSeatFile, saveImageBuffer, setLastView, removeLate, uploadPath, excelToPng } from './views.js';
+
+loadEnv();
 
 ensureDirs();
 

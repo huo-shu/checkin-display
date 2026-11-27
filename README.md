@@ -16,6 +16,12 @@ cd 签到系统
 start.bat      # 首次会自动安装依赖；有 runtime/node 时优先使用
 ```
 
+操作口令在 `.env`（首次启动由 `.env.example` 生成，默认 `password`）。`.env` 不入库、不打包。
+
+
+操作口令在 `.env`（首次启动由 `.env.example` 生成，默认 `password`）。`.env` 不入库、不打包：
+```
+
 发布：
 
 ```bash

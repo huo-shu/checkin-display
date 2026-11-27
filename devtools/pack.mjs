@@ -25,7 +25,7 @@ const TMP = path.join(DIST, '.config');
 const pkg = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8'));
 const version = pkg.version || '0.0.0';
 
-const BASE = ['server', 'web', 'config.json', 'package.json', 'package-lock.json', 'README.md', 'start.bat'];
+const BASE = ['server', 'web', 'config.json', 'package.json', 'package-lock.json', 'README.md', 'start.bat', '.env.example'];
 const FULL_ONLY = ['node_modules', 'runtime/node'];
 
 const TEXT_EXT = new Set(['.js', '.mjs', '.cjs', '.json', '.md', '.html', '.css', '.bat', '.cmd', '.txt', '.yml', '.yaml']);
@@ -114,7 +114,7 @@ function assertNoAccounts(items, checkPhone = true) {
   const badPath = [];
   const hits = [];
   for (const rel of items) {
-    if (/(^|[\\/])(data|\.local)([\\/]|$)/.test(rel) || /(^|[\\/])credentials\.json$/i.test(rel)) {
+    if (/(^|[\\/])(data|\.local)([\\/]|$)/.test(rel) || /(^|[\\/])credentials\.json$/i.test(rel) || /(^|[\\/])\.env$/i.test(rel)) {
       badPath.push(rel);
     }
     for (const file of walkFiles(path.join(APP, rel))) {
@@ -135,7 +135,7 @@ function assertNoAccounts(items, checkPhone = true) {
 }
 
 function build(kind, items) {
-  const name = `签到大屏-${kind === 'min' ? '最小包' : '完整包'}-v${version}.zip`;
+  const name = `checkin-display-${kind === 'min' ? 'min' : 'full'}-v${version}.zip`;
   const out = path.join(DIST, name);
   fs.rmSync(out, { force: true });
 

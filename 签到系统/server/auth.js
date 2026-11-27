@@ -9,7 +9,9 @@
  */
 
 const NAME_RE = /^[\u4e00-\u9fa5]{2,10}$/;
-const PASSWORD = 'xqx-gly-hdqd';
+// 口令来自 .env（OPERATOR_PASSWORD），对外发布版默认 password。
+// 不在源码里保存任何具体口令；调用时读取，便于现场改完 .env 后重启生效。
+const passwordOf = () => process.env.OPERATOR_PASSWORD || 'password';
 // 允许用环境变量压低超时，便于自动化测试
 const IDLE_MS = Number(process.env.CHECKIN_IDLE_MS) > 0 ? Number(process.env.CHECKIN_IDLE_MS) : 60 * 1000;
 
@@ -18,7 +20,7 @@ let session = null;
 export function login(name, password) {
   const n = String(name ?? '').trim();
   if (!NAME_RE.test(n)) return { ok: false, error: '姓名需为 2~10 个汉字' };
-  if (String(password ?? '') !== PASSWORD) return { ok: false, error: '密码不正确' };
+  if (String(password ?? '') !== passwordOf()) return { ok: false, error: '密码不正确' };
   session = { name: n, at: Date.now(), lastActiveAt: Date.now() };
   return { ok: true, operator: n };
 }
